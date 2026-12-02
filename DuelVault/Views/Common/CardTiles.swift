@@ -55,7 +55,11 @@ struct ListCoverCard: View {
                             LinearGradient(colors: [.black.opacity(0.85), .black.opacity(0.35)],
                                            startPoint: .leading, endPoint: .trailing)
                         )
+                        // The filled art is wider than the card; without this its invisible
+                        // overflow catches taps meant for the neighbouring card.
+                        .allowsHitTesting(false)
                 }
+                .clipped()
                 VStack(alignment: .leading, spacing: 6) {
                     HStack {
                         Text(title)
@@ -106,6 +110,7 @@ struct ListCoverCard: View {
         }
         .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(Theme.stroke))
+        .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
     }
 }
 

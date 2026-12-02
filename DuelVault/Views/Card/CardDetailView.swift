@@ -105,6 +105,7 @@ struct CardDetailView: View {
                 .frame(height: 240)
                 .frame(maxWidth: .infinity)
                 .clipped()
+                .allowsHitTesting(false)
                 .blur(radius: 1.5)
                 .overlay(LinearGradient(colors: [.clear, Theme.background], startPoint: .center, endPoint: .bottom))
             HStack(alignment: .bottom, spacing: 14) {

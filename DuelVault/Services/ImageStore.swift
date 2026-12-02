@@ -145,5 +145,6 @@ struct CardArt: View {
         CardImage(cardId: cardId, kind: kind, contentMode: .fill)
             .aspectRatio(421.0 / 614.0, contentMode: .fit)
             .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
+            .contentShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
     }
 }
