@@ -189,6 +189,8 @@ struct CollectionView: View {
                     Button { searchText = "" } label: {
                         Image(systemName: "xmark.circle.fill").foregroundStyle(Theme.secondaryText)
                     }
+                    .accessibilityLabel("Clear text")
+                    .accessibilityIdentifier("collection.search.clear")
                 }
             }
             .padding(10)
@@ -238,7 +240,7 @@ struct CollectionView: View {
         } else {
             ScrollView {
                 HStack {
-                    Text("\(list.reduce(0) { $0 + $1.quantity }) cards · \(Money.format(Pricing.value(of: list, index: db.index, source: priceSource), priceSource))")
+                    Text("\(pluralize(list.reduce(0) { $0 + $1.quantity }, "card")) · \(Money.format(Pricing.value(of: list, index: db.index, source: priceSource), priceSource))")
                         .font(.footnote)
                         .foregroundStyle(Theme.secondaryText)
                         .accessibilityIdentifier("collection.summary")

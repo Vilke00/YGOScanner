@@ -37,7 +37,7 @@ struct WishlistView: View {
                     Section {
                         HStack {
                             VStack(alignment: .leading) {
-                                Text("\(wishlist.reduce(0) { $0 + $1.quantity }) cards")
+                                Text(pluralize(wishlist.reduce(0) { $0 + $1.quantity }, "card"))
                                     .font(.headline)
                                     .accessibilityIdentifier("wishlist.count")
                                 Text("about \(Money.format(total, priceSource)) on \(priceSource.label)")
@@ -60,7 +60,7 @@ struct WishlistView: View {
                     let fulfilled = wishlist.filter { ownership.owned($0.nameKey) >= $0.quantity }
                     if !fulfilled.isEmpty {
                         Section {
-                            Button("Remove \(fulfilled.count) cards you now own") {
+                            Button("Remove \(fulfilled.count) \(fulfilled.count == 1 ? "card" : "cards") you now own") {
                                 for w in fulfilled { context.delete(w) }
                                 try? context.save()
                             }

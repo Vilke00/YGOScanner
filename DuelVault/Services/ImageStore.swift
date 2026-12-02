@@ -103,8 +103,15 @@ struct CardImage: View {
         self.cardId = cardId
         self.kind = kind
         self.contentMode = contentMode
-        let key = ImageStore.key(for: kind.url(for: cardId))
-        _image = State(initialValue: MemoryImageCache.shared.get(key))
+        _image = State(initialValue: CardImage.cachedImage(cardId: cardId, kind: kind))
+    }
+
+    /// The image from memory; a large image falls back to the small one (usually already loaded by a grid)
+    /// so a detail screen doesn't show an empty frame while the big file downloads.
+    private static func cachedImage(cardId: Int, kind: CardImageKind) -> UIImage? {
+        if let exact = MemoryImageCache.shared.get(ImageStore.key(for: kind.url(for: cardId))) { return exact }
+        guard kind == .full else { return nil }
+        return MemoryImageCache.shared.get(ImageStore.key(for: CardImageKind.small.url(for: cardId)))
     }
 
     var body: some View {
@@ -130,8 +137,13 @@ struct CardImage: View {
                 image = mem
                 return
             }
-            image = nil
-            image = await ImageStore.shared.image(for: url)
+            image = CardImage.cachedImage(cardId: cardId, kind: kind)
+            if let loaded = await ImageStore.shared.image(for: url) {
+                image = loaded
+            } else if image == nil, kind == .full {
+                // Big image failed (offline, rate limit): show the small one rather than nothing.
+                image = await ImageStore.shared.image(for: CardImageKind.small.url(for: cardId))
+            }
         }
     }
 }

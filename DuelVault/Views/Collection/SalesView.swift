@@ -109,7 +109,7 @@ struct SalesView: View {
                 Section {
                     ForEach(totalsByCurrency, id: \.currency) { t in
                         VStack(alignment: .leading, spacing: 2) {
-                            Text("\(t.cards) cards sold · \(format(t.revenue, t.currency))")
+                            Text("\(pluralize(t.cards, "card")) sold · \(format(t.revenue, t.currency))")
                                 .font(.headline)
                                 .accessibilityIdentifier("sales.total")
                             if let profit = t.profit {

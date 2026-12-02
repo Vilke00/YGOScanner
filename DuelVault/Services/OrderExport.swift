@@ -63,7 +63,7 @@ enum OrderExport {
         let count = lines.reduce(0) { $0 + $1.quantity }
         let total = lines.reduce(0.0) { $0 + ($1.pricePerCard ?? 0) * Double($1.quantity) }
         out.append("")
-        out.append("Total: \(count) cards · ~\(Money.format(total, source)) (\(source.label))")
+        out.append("Total: \(pluralize(count, "card")) · ~\(Money.format(total, source)) (\(source.label))")
         return out.joined(separator: "\n")
     }
 

@@ -53,7 +53,7 @@ struct HomeView: View {
         return VStack(spacing: 8) {
             HStack(spacing: 6) {
                 Image(systemName: "circle.hexagongrid.fill").foregroundStyle(Theme.gold)
-                Text("Yu-Gi-Oh! · \(totalCards) cards")
+                Text("Yu-Gi-Oh! · \(pluralize(totalCards, "card"))")
                     .accessibilityIdentifier("home.count")
             }
             .font(.footnote.weight(.medium))

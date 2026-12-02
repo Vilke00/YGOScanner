@@ -28,17 +28,17 @@ final class DuelVaultUserFlowTests: XCTestCase {
 
         step("Launch and import collection") {
             let count = element("home.count")
-            let ready = waitUntil(240) { count.exists && count.label.contains("27 cards") }
+            let ready = waitUntil(240) { count.exists && label(count).contains("27 cards") }
             check(ready, "Home shows the 27 imported cards (got: \(count.exists ? count.label : "nothing"))")
             let value = element("home.value")
-            check(value.exists && value.label != "0.00€" && value.label != "–", "Home shows a collection value (\(value.label))")
+            check(value.exists && label(value) != "0.00€" && label(value) != "–", "Home shows a collection value (\(label(value)))")
             shot("home")
         }
 
         step("Collection: all cards and sorting") {
             tapTab("Collection")
             let summary = element("collection.summary")
-            check(summary.waitForExistence(timeout: 10) && summary.label.hasPrefix("27 cards"), "Collection summary says 27 cards (\(summary.label))")
+            check(summary.waitForExistence(timeout: 10) && label(summary).hasPrefix("27 cards"), "Collection summary says 27 cards (\(label(summary)))")
             shot("collection-all")
 
             tap(element("collection.display"), "Display button")
@@ -90,7 +90,7 @@ final class DuelVaultUserFlowTests: XCTestCase {
             tap(element("segment.DECKS"), "DECKS segment")
             if tap(element("deck.Dark Magician Deck"), "Dark Magician Deck") {
                 let owned = element("deck.owned")
-                check(owned.waitForExistence(timeout: 5) && owned.label == "7/18 owned", "Dark Magician Deck is 7/18 owned (\(owned.label))")
+                check(owned.waitForExistence(timeout: 5) && label(owned) == "7/18 owned", "Dark Magician Deck is 7/18 owned (\(label(owned)))")
                 check(element("entry.Ash Blossom & Joyous Spring").exists, "Deck lists Ash Blossom")
                 shot("deck-dark-magician")
                 tap(element("board.Main Deck"), "Main Deck header")
@@ -130,7 +130,7 @@ final class DuelVaultUserFlowTests: XCTestCase {
                 }
             }
             tapTab("Home")
-            check(element("home.count").label.contains("28 cards"), "Adding Ash Blossom makes 28 cards (\(element("home.count").label))")
+            check(label(element("home.count")).contains("28 cards"), "Adding Ash Blossom makes 28 cards (\(label(element("home.count"))))")
         }
 
         step("Create a deck and import a list") {
@@ -156,7 +156,7 @@ final class DuelVaultUserFlowTests: XCTestCase {
                     tap(element("deckimport.create"), "Import into deck")
                 }
                 let owned = element("deck.owned")
-                check(owned.waitForExistence(timeout: 5) && owned.label == "9/14 owned", "Test Deck is 9/14 owned (\(owned.label))")
+                check(owned.waitForExistence(timeout: 5) && label(owned) == "9/14 owned", "Test Deck is 9/14 owned (\(label(owned)))")
                 shot("test-deck")
 
                 if tap(element("deck.missingList"), "Missing list") {
@@ -180,18 +180,18 @@ final class DuelVaultUserFlowTests: XCTestCase {
         step("Wishlist: pick a set, remove single copies, export the order") {
             tapTab("Wishlist")
             let count = element("wishlist.count")
-            check(count.waitForExistence(timeout: 5) && count.label == "6 cards", "Wishlist has 6 cards (\(count.label))")
+            check(count.waitForExistence(timeout: 5) && label(count) == "6 cards", "Wishlist has 6 cards (\(label(count)))")
             shot("wishlist")
             if tap(element("wishlist.row.Pot of Desires"), "Pot of Desires row") {
                 if let print = firstElement(prefix: "print.", excluding: "print.any") {
                     safeTap(print, "first print")
                     let code = String(print.identifier.dropFirst("print.".count))
-                    let note = element("wishlistItem.note")
+                    let note = scrollTo(element("wishlistItem.note"))
                     if tap(note, "Note field") { note.typeText("Near Mint, English") }
                     shot("wishlist-item")
                     tap(element("wishlistItem.done"), "Wishlist item done")
                     let row = element("wishlist.row.Pot of Desires")
-                    check(row.waitForExistence(timeout: 5) && row.label.contains(code), "Row shows the chosen set \(code) (\(row.label))")
+                    check(row.waitForExistence(timeout: 5) && label(row).contains(code), "Row shows the chosen set \(code) (\(label(row)))")
                 } else {
                     check(false, "Print options are listed for Pot of Desires")
                 }
@@ -199,9 +199,9 @@ final class DuelVaultUserFlowTests: XCTestCase {
             if tap(element("wishlist.remove.Knightmare Unicorn"), "Knightmare heart") {
                 tapAny("Remove 1 copy (1 left)")
             }
-            check(waitUntil(3) { count.label == "5 cards" }, "Removing one copy leaves 5 cards (\(count.label))")
+            check(waitUntil(3) { label(count) == "5 cards" }, "Removing one copy leaves 5 cards (\(label(count)))")
             tap(element("wishlist.remove.Ash Blossom & Joyous Spring"), "Ash Blossom heart")
-            check(waitUntil(3) { count.label == "4 cards" }, "Removing Ash Blossom leaves 4 cards (\(count.label))")
+            check(waitUntil(3) { label(count) == "4 cards" }, "Removing Ash Blossom leaves 4 cards (\(label(count)))")
             shot("wishlist-after-removing")
             if tap(element("wishlist.export"), "Wishlist export") {
                 tapAny("Share order list (with sets)")
@@ -215,13 +215,14 @@ final class DuelVaultUserFlowTests: XCTestCase {
             tapTab("Collection")
             tap(element("segment.ALL"), "ALL segment")
             let card = "Called by the Grave"
+            searchCollection(card)
             if tap(element("item.\(card)"), card) {
                 if tap(scrollTo(element("item.sell")), "Sell…") {
                     shot("sell-sheet")
                     tap(element("sell.confirm"), "Sell 1 of 2")
                 }
                 let qty = element("item.quantity")
-                check(waitUntil(5) { qty.exists && qty.label.contains("Quantity: 1") }, "Selling 1 of 2 leaves 1 copy (\(qty.label))")
+                check(waitUntil(5) { qty.exists && label(qty).contains("Quantity: 1") }, "Selling 1 of 2 leaves 1 copy (\(label(qty)))")
                 shot("after-selling-one")
                 tap(scrollTo(element("item.sell")), "Sell… again")
                 tap(element("sell.confirm"), "Sell all 1")
@@ -230,7 +231,7 @@ final class DuelVaultUserFlowTests: XCTestCase {
             tap(element("collection.menu"), "Collection menu")
             tapAny("Sales history")
             let total = element("sales.total")
-            check(total.waitForExistence(timeout: 5) && total.label.hasPrefix("2 cards sold"), "Sales history shows 2 cards sold (\(total.label))")
+            check(total.waitForExistence(timeout: 5) && label(total).hasPrefix("2 cards sold"), "Sales history shows 2 cards sold (\(label(total)))")
             shot("sales")
             let row = app.cells.containing(NSPredicate(format: "label CONTAINS %@", "Called by the Grave")).firstMatch
             if row.waitForExistence(timeout: 3) {
@@ -246,13 +247,17 @@ final class DuelVaultUserFlowTests: XCTestCase {
         step("Delete a card, a folder and a deck") {
             tapTab("Collection")
             tap(element("segment.ALL"), "ALL segment")
-            let before = element("collection.summary").label
+            searchCollection("")
+            let before = label(element("collection.summary"))
+            searchCollection("Monster Reborn")
             if tap(element("item.Monster Reborn"), "Monster Reborn") {
                 tap(scrollTo(element("item.delete")), "Delete card")
                 check(waitUntil(5) { !self.element("item.Monster Reborn").exists }, "Deleted card disappears")
             }
             shot("after-delete-card")
-            check(element("collection.summary").label != before, "Card count changed after delete")
+            searchCollection("")
+            let after = label(element("collection.summary"))
+            check(after != before, "Card count changed after delete (\(before) → \(after))")
 
             tap(element("segment.FOLDERS"), "FOLDERS segment")
             if tap(element("folder.Binder"), "Binder") {
@@ -269,6 +274,7 @@ final class DuelVaultUserFlowTests: XCTestCase {
                 check(waitUntil(5) { !self.element("deck.Test Deck").exists }, "Test Deck is gone")
             }
             tap(element("segment.ALL"), "ALL segment")
+            searchCollection("Accesscode")
             check(element("item.Accesscode Talker").waitForExistence(timeout: 5), "Cards from the deleted folder stay in the collection")
             shot("after-deletes")
         }
@@ -279,7 +285,7 @@ final class DuelVaultUserFlowTests: XCTestCase {
                 tapSegment("TCGplayer ($)")
                 shot("settings")
                 tap(element("settings.done"), "Settings done")
-                check(waitUntil(3) { self.element("home.value").label.hasPrefix("$") }, "Home value is in $ (\(element("home.value").label))")
+                check(waitUntil(3) { label(self.element("home.value")).hasPrefix("$") }, "Home value is in $ (\(label(element("home.value"))))")
                 shot("home-tcgplayer")
             }
         }
@@ -355,6 +361,23 @@ final class DuelVaultUserFlowTests: XCTestCase {
     private func tapTab(_ name: String) {
         let tab = app.tabBars.buttons[name]
         if tab.waitForExistence(timeout: 5) { safeTap(tab, "tab \(name)") } else { check(false, "Tab \(name) missing") }
+    }
+
+    /// Types into the collection search (empty text clears it), the way a user finds one card in a long grid.
+    private func searchCollection(_ text: String) {
+        let search = element("collection.search")
+        guard search.waitForExistence(timeout: 5) else { check(false, "Can't find collection search"); return }
+        let clearButton = element("collection.search.clear")
+        if clearButton.exists { safeTap(clearButton, "clear search") }
+        guard !text.isEmpty else { dismissKeyboard(); return }
+        safeTap(search, "collection search")
+        search.typeText(text + "\n")
+        _ = waitUntil(1) { false }
+    }
+
+    /// Label of an element, or a marker when it is not on screen (reading `label` of a missing element fails the test).
+    private func label(_ e: XCUIElement) -> String {
+        e.exists ? e.label : "<not found>"
     }
 
     private func goBack() {

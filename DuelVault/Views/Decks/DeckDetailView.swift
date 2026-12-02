@@ -149,7 +149,7 @@ struct DeckDetailView: View {
                     actionButton("Missing → Wishlist", icon: "heart") {
                         let n = CollectionActions.addMissingToWishlist(a, deckName: deck.name, existing: wishlist, context: context)
                         try? context.save()
-                        show("\(n) cards on your wishlist")
+                        show("\(pluralize(n, "card")) on your wishlist")
                     }
                     actionButton("Missing list", icon: "list.bullet") { showMissing = true }
                         .accessibilityIdentifier("deck.missingList")
@@ -254,7 +254,7 @@ struct DeckDetailView: View {
             Button {
                 let n = CollectionActions.addMissingToWishlist(analysis, deckName: deck.name, existing: wishlist, context: context)
                 try? context.save()
-                show(n == 0 ? "Nothing missing" : "\(n) cards on your wishlist")
+                show(n == 0 ? "Nothing missing" : "\(pluralize(n, "card")) on your wishlist")
             } label: { Label("Add missing to wishlist", systemImage: "heart") }
             Button { showMissing = true } label: { Label("Missing cards", systemImage: "list.bullet") }
             Button {
@@ -296,7 +296,7 @@ struct DeckDetailView: View {
     private func pull(includeOtherDecks: Bool) {
         let moved = CollectionActions.pull(into: deck, allItems: items, includeOtherDecks: includeOtherDecks, context: context)
         try? context.save()
-        show(moved == 0 ? "Nothing to move" : "Moved \(moved) cards into \(deck.name)")
+        show(moved == 0 ? "Nothing to move" : "Moved \(pluralize(moved, "card")) into \(deck.name)")
     }
 
     private func deleteDeck() {
@@ -530,7 +530,7 @@ struct MissingCardsSheet: View {
                         Button {
                             let n = CollectionActions.addMissingToWishlist(analysis, deckName: deck.name, existing: wishlist, context: context)
                             try? context.save()
-                            show("\(n) cards on your wishlist")
+                            show("\(pluralize(n, "card")) on your wishlist")
                         } label: { Label("Add all to wishlist", systemImage: "heart") }
                     } label: { Label("Export", systemImage: "square.and.arrow.up") }
                     .disabled(analysis.missing.isEmpty)

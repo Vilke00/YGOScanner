@@ -36,7 +36,7 @@ struct FolderDetailView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 10) {
                 HStack {
-                    Text("\(folder.cardCount) cards · \(Money.format(value, priceSource))")
+                    Text("\(pluralize(folder.cardCount, "card")) · \(Money.format(value, priceSource))")
                         .font(.footnote)
                         .foregroundStyle(Theme.secondaryText)
                     Spacer()
