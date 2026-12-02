@@ -36,13 +36,17 @@ enum ItemSorter {
             priceCache[i.uid] = p
             return p
         }
+        /// Profit per card; items without a price paid in this currency count as 0.
+        func profit(_ i: CollectionItem) -> Double {
+            i.paidPrice(in: source).map { price(i) - $0 } ?? 0
+        }
         let sorted = items.sorted { a, b in
             switch sort {
             case .value: return price(a) * Double(a.quantity) < price(b) * Double(b.quantity)
             case .name: return a.cardName.localizedCaseInsensitiveCompare(b.cardName) == .orderedAscending
             case .dateAdded: return a.dateAdded < b.dateAdded
             case .pricePaid: return (a.pricePaid ?? 0) < (b.pricePaid ?? 0)
-            case .profit: return (price(a) - (a.pricePaid ?? 0)) < (price(b) - (b.pricePaid ?? 0))
+            case .profit: return profit(a) < profit(b)
             case .setNumber: return a.setCode < b.setCode
             case .quantity: return a.quantity < b.quantity
             }
@@ -247,6 +251,14 @@ struct CollectionView: View {
                     Spacer()
                 }
                 .padding(.horizontal)
+                if list.isEmpty {
+                    EmptyStateView(icon: "magnifyingglass",
+                                   title: searchText.isEmpty ? "Nothing to show" : "No cards match “\(searchText)”",
+                                   message: searchText.isEmpty
+                                       ? "All cards are in decks or folders. Turn off “Hide items in decks & folders” in Display."
+                                       : "Check the spelling, or search by set code (e.g. MP22-EN257).")
+                        .padding(.top, 40)
+                }
                 ItemCollectionGrid(items: list, layout: layout, selecting: selecting, selection: $selection) { item in
                     editingItem = item
                 }
@@ -263,11 +275,11 @@ struct CollectionView: View {
                 ForEach(filtered) { folder in
                     NavigationLink(value: folder) {
                         let value = Pricing.value(of: folder.items, index: db.index, source: priceSource)
-                        let paid = Pricing.paid(of: folder.items)
+                        let base = Pricing.profitBase(of: folder.items, index: db.index, source: priceSource)
                         ListCoverCard(title: folder.name, coverCardId: folder.coverCardId, count: folder.cardCount,
                                       valueText: Money.format(value, priceSource),
-                                      deltaText: paid > 0 ? Money.delta(current: value, paid: paid, priceSource) : nil,
-                                      deltaPositive: value >= paid)
+                                      deltaText: base.map { Money.delta(current: $0.value, paid: $0.paid, priceSource) },
+                                      deltaPositive: base.map { $0.value >= $0.paid } ?? true)
                     }
                     .buttonStyle(.plain)
                     .accessibilityIdentifier("folder.\(folder.name)")

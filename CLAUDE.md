@@ -245,16 +245,17 @@ DuelVault/
 - [x] Build + fix kompajlerskih grešaka.
 - [x] Empire of Endymion: Sorted ime ≠ YGOPRODeck ime („Endymion Empire“) → `CardIndex.resolve` veruje jedinstvenom set kodu; `NameKey.words` za imena sa drugim redosledom reči.
 - [x] Dodir na folder/spil karticu otvarao susednu (prelivanje `.fill` slike) → `allowsHitTesting(false)` + `contentShape`.
+- [x] UI test (simulator, CI) prošao kroz ceo korisnički tok; ispravljene nađene greške (dugmad spila, čitljivost na svetloj slici, množina, prazna pretraga, mala slika dok se velika učitava).
 - [x] Sekcije spila se skupljaju; wishlist: set po kartici, uklanjanje po 1, export porudžbine (tekst/CSV); prodaja + Sales history (`SaleRecord`); pretraga po set kodu.
 - [ ] Test skenera na uređaju sa pravim kartama (single, 3×3, binder, foil karte, nemačke karte) i podešavanje pragova.
 - [ ] Provera ROI mapiranja (da li crop zaista odgovara okviru na ekranu) i rotacije preview-a.
 - [ ] Provera importa spila sa YGOPRODeck linka (HTML struktura).
-- [ ] Ponovni import istog Sorted fajla duplira karte (spilovi se zamenjuju, item-i ne). Dodati dedup ili upozorenje.
+- [x] Ponovni import istog Sorted fajla: import ekran nudi „Add to what I have“ / „Replace my collection“ (Replace briše karte, foldere i spilove uz potvrdu; wishlist i prodaje ostaju).
 - [ ] Display opcija **Group by** iz referentne app (Attribute & card type, Level & Rank, Set…) nije implementirana. Implementirani su samo Sort, Grid/List, Hide items in decks & folders i Show location.
 - [ ] Nije implementirano iz reference: Draw Hand, Custom order, Placeholders „Replace from Collection“ po jednoj karti (postoji globalni Pull), Marketplaces / Buy linkovi, istorija cena, sealed proizvodi u pretrazi.
 - [ ] Wishlist se ne briše automatski kad se karta skenira. Postoji dugme „Remove N cards you now own“ i „Got it“ (swipe).
 - [ ] Lokalizacija UI-ja na srpski (ponuđeno korisniku).
-- [ ] Price paid se čuva bez valute; menjanje izvora cena meša € i $ u profitu.
+- [x] Price paid ima valutu (`CollectionItem.paidCurrency`, prazno = €). Profit (`Pricing.profitBase`) i prodaja porede samo cene u istoj valuti kao izabrani izvor.
 - [ ] Opciono: Cardmarket cena po printu iz drugog izvora (YGOPRODeck je nema).
 
 ---

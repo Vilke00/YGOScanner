@@ -221,7 +221,8 @@ final class DuelVaultUserFlowTests: XCTestCase {
                     shot("sell-sheet")
                     tap(element("sell.confirm"), "Sell 1 of 2")
                 }
-                let qty = element("item.quantity")
+                // The editor is scrolled down to "Sell…"; go back up to the quantity.
+                let qty = scrollUpTo(element("item.quantity"))
                 check(waitUntil(5) { qty.exists && label(qty).contains("Quantity: 1") }, "Selling 1 of 2 leaves 1 copy (\(label(qty)))")
                 shot("after-selling-one")
                 tap(scrollTo(element("item.sell")), "Sell… again")
@@ -415,6 +416,15 @@ final class DuelVaultUserFlowTests: XCTestCase {
         app.otherElements["ActivityListView"].exists ||
             app.navigationBars["UIActivityContentView"].exists ||
             app.cells["Copy"].exists
+    }
+
+    private func scrollUpTo(_ e: XCUIElement) -> XCUIElement {
+        var tries = 0
+        while !e.waitForExistence(timeout: 1.5) && tries < 5 {
+            app.swipeDown()
+            tries += 1
+        }
+        return e
     }
 
     private func waitForShareSheet() -> Bool {

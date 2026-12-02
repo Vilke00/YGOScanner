@@ -146,6 +146,8 @@ struct ItemDraft {
     var quantity: Int = 1
     var pricePaid: Double? = nil
     var dateBought: Date? = Date()
+    /// Currency of `pricePaid` ("€" / "$"); empty = €.
+    var paidCurrency: String = ""
 }
 
 enum CollectionActions {
@@ -166,6 +168,7 @@ enum CollectionActions {
             quantity: draft.quantity, pricePaid: draft.pricePaid, dateBought: draft.dateBought
         )
         context.insert(item)
+        item.paidCurrency = draft.paidCurrency
         item.folder = folder
         item.deck = deck
         return item

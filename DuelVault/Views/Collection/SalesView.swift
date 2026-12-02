@@ -53,7 +53,7 @@ struct SellSheet: View {
                 } footer: {
                     if let price {
                         let total = price * Double(quantity)
-                        if let paid = item.pricePaid {
+                        if let paid = item.paidPrice(in: priceSource) {
                             Text("Total \(Money.format(total, priceSource)) · profit \(Money.format(total - paid * Double(quantity), priceSource)) vs. what you paid")
                         } else {
                             Text("Total \(Money.format(total, priceSource))")
@@ -186,7 +186,8 @@ struct SalesView: View {
     private func undo(_ s: SaleRecord) {
         let draft = ItemDraft(cardId: s.cardId, cardName: s.cardName, setCode: s.setCode, setName: s.setName,
                               rarity: s.rarity, condition: s.condition, printing: s.printing, language: s.language,
-                              quantity: s.quantity, pricePaid: s.paidPerCard, dateBought: nil)
+                              quantity: s.quantity, pricePaid: s.paidPerCard, dateBought: nil,
+                              paidCurrency: s.currency)
         CollectionActions.add(draft, folder: nil, deck: nil, existing: items, context: context)
         context.delete(s)
         try? context.save()

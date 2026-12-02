@@ -16,6 +16,8 @@ final class CollectionItem {
     var language: String = "en"
     var quantity: Int = 1
     var pricePaid: Double? = nil
+    /// "€" or "$": the currency the price paid was entered in. Empty for older data (treated as €).
+    var paidCurrency: String = ""
     var dateBought: Date? = nil
     var dateAdded: Date = Date()
     var folder: Folder?
@@ -51,6 +53,13 @@ final class CollectionItem {
 
     var isAnyPrint: Bool { setCode.isEmpty }
 
+    var paidSymbol: String { paidCurrency.isEmpty ? PriceSource.cardmarket.currencySymbol : paidCurrency }
+
+    /// Price paid, only when it is in the given currency (€ and $ are never mixed in profit).
+    func paidPrice(in source: PriceSource) -> Double? {
+        paidSymbol == source.currencySymbol ? pricePaid : nil
+    }
+
     var nameKey: String { NameKey.make(cardName) }
 
     var locationName: String {
@@ -72,6 +81,7 @@ final class CollectionItem {
             condition: condition, printing: printing, language: language, quantity: quantity,
             pricePaid: pricePaid, dateBought: dateBought
         )
+        copy.paidCurrency = paidCurrency
         copy.dateAdded = dateAdded
         return copy
     }
@@ -223,7 +233,8 @@ final class SaleRecord {
         self.language = item.language
         self.quantity = quantity
         self.pricePerCard = pricePerCard
-        self.paidPerCard = item.pricePaid
+        // Profit only makes sense when the price paid is in the same currency as the sale.
+        self.paidPerCard = item.paidSymbol == currency ? item.pricePaid : nil
         self.currency = currency
         self.buyer = buyer
         self.date = date

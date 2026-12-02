@@ -451,7 +451,8 @@ struct AddToCollectionSheet: View {
         let draft = ItemDraft(
             cardId: card.id, cardName: card.name, setCode: setCode, setName: setName, rarity: rarity,
             condition: condition, printing: printing, language: language, quantity: quantity,
-            pricePaid: Double(priceText.replacingOccurrences(of: ",", with: ".")), dateBought: date
+            pricePaid: Double(priceText.replacingOccurrences(of: ",", with: ".")), dateBought: date,
+            paidCurrency: priceSource.currencySymbol
         )
         CollectionActions.add(draft, folder: folder, deck: deck, existing: items, context: context)
         if let folder, folder.coverCardId == 0 { folder.coverCardId = card.id }

@@ -158,6 +158,7 @@ struct ItemEditorSheet: View {
     @State private var showSell = false
     @State private var soldOut = false
     @State private var paidText = ""
+    @State private var initialPaidText = ""
 
     private var card: CardInfo? { Pricing.cardFor(item: item, index: db.index) }
 
@@ -209,12 +210,18 @@ struct ItemEditorSheet: View {
                     HStack {
                         Text("Price paid (each)")
                         Spacer()
+                        Text(item.pricePaid == nil ? priceSource.currencySymbol : item.paidSymbol)
+                            .foregroundStyle(Theme.secondaryText)
                         TextField("0.00", text: $paidText)
                             .keyboardType(.decimalPad)
                             .multilineTextAlignment(.trailing)
-                            .frame(width: 100)
+                            .frame(width: 90)
                             .onChange(of: paidText) { _, v in
+                                // Only a real edit counts (not the value filled in when the sheet opens).
+                                guard v != initialPaidText else { return }
                                 item.pricePaid = Double(v.replacingOccurrences(of: ",", with: "."))
+                                // A price typed now is in the currency shown for prices right now.
+                                item.paidCurrency = priceSource.currencySymbol
                             }
                     }
                     DatePicker("Date bought", selection: Binding(
@@ -241,6 +248,7 @@ struct ItemEditorSheet: View {
             }
             .onAppear {
                 paidText = item.pricePaid.map { String(format: "%.2f", $0) } ?? ""
+                initialPaidText = paidText
             }
             .sheet(isPresented: $showMove) {
                 DestinationPickerSheet(title: "Move to…") { folder, deck in

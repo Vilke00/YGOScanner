@@ -226,7 +226,7 @@ struct ScannedTrayView: View {
             let draft = ItemDraft(
                 cardId: c.cardId, cardName: c.cardName, setCode: c.setCode, setName: c.setName, rarity: c.rarity,
                 condition: scanCondition, printing: scanPrinting, language: c.language, quantity: c.quantity,
-                pricePaid: price(c), dateBought: Date()
+                pricePaid: price(c), dateBought: Date(), paidCurrency: priceSource.currencySymbol
             )
             let item = CollectionActions.add(draft, folder: folder, deck: deck, existing: current, context: context)
             if !current.contains(where: { $0.uid == item.uid }) { current.append(item) }

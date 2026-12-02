@@ -33,8 +33,17 @@ enum Pricing {
         }
     }
 
-    static func paid(of items: [CollectionItem]) -> Double {
-        items.reduce(0) { $0 + ($1.pricePaid ?? 0) * Double($1.quantity) }
+    /// Current value vs. price paid, over the items whose price paid is known and in the selected
+    /// currency. Nil when there is nothing to compare.
+    static func profitBase(of items: [CollectionItem], index: CardIndex, source: PriceSource) -> (value: Double, paid: Double)? {
+        var value = 0.0
+        var paid = 0.0
+        for item in items {
+            guard let p = item.paidPrice(in: source) else { continue }
+            paid += p * Double(item.quantity)
+            value += (price(for: item, index: index, source: source) ?? 0) * Double(item.quantity)
+        }
+        return paid > 0 ? (value, paid) : nil
     }
 }
 

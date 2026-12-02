@@ -49,7 +49,7 @@ struct HomeView: View {
 
     private var valueHeader: some View {
         let value = Pricing.value(of: items, index: db.index, source: priceSource)
-        let paid = Pricing.paid(of: items)
+        let base = Pricing.profitBase(of: items, index: db.index, source: priceSource)
         return VStack(spacing: 8) {
             HStack(spacing: 6) {
                 Image(systemName: "circle.hexagongrid.fill").foregroundStyle(Theme.gold)
@@ -73,10 +73,10 @@ struct HomeView: View {
             Text(hideValue ? "•••••" : Money.format(value, priceSource))
                 .font(.system(size: 44, weight: .bold, design: .rounded))
                 .accessibilityIdentifier("home.value")
-            if paid > 0, !hideValue {
-                Text(Money.delta(current: value, paid: paid, priceSource) + " vs. paid")
+            if let base, !hideValue {
+                Text(Money.delta(current: base.value, paid: base.paid, priceSource) + " vs. paid")
                     .font(.footnote)
-                    .foregroundStyle(value >= paid ? Theme.green : Theme.red)
+                    .foregroundStyle(base.value >= base.paid ? Theme.green : Theme.red)
             }
         }
         .frame(maxWidth: .infinity)
@@ -156,14 +156,14 @@ struct HomeView: View {
                 ForEach(folders.prefix(4)) { folder in
                     NavigationLink(value: folder) {
                         let value = Pricing.value(of: folder.items, index: db.index, source: priceSource)
-                        let paid = Pricing.paid(of: folder.items)
+                        let base = Pricing.profitBase(of: folder.items, index: db.index, source: priceSource)
                         ListCoverCard(
                             title: folder.name,
                             coverCardId: folder.coverCardId,
                             count: folder.cardCount,
                             valueText: Money.format(value, priceSource),
-                            deltaText: paid > 0 ? Money.delta(current: value, paid: paid, priceSource) : nil,
-                            deltaPositive: value >= paid
+                            deltaText: base.map { Money.delta(current: $0.value, paid: $0.paid, priceSource) },
+                            deltaPositive: base.map { $0.value >= $0.paid } ?? true
                         )
                     }
                     .buttonStyle(.plain)
