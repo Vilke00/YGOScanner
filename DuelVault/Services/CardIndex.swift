@@ -117,7 +117,54 @@ final class CardIndex: @unchecked Sendable {
         }
         if let c = card(named: name) { return c }
         if let m = bestNameMatch(name, minScore: 0.9) { return cards[m.index] }
+        if let i = wordResolve(name) { return cards[i] }
         return nil
+    }
+
+    /// Last resort for names spelled differently than YGOPRODeck, e.g. Sorted's
+    /// "Zoroa, The Magistus Victorious Verethragna" vs "Zoroa, the Magistus Verethragna":
+    /// every word of the card's name must be there (small typos allowed) with at most one extra
+    /// word, or one missing word for longer names. Only a single clear winner is accepted.
+    func wordResolve(_ name: String) -> Int? {
+        let filler: Set<String> = ["the", "of", "a", "an", "and"]
+        let typed = Self.words(name).filter { !filler.contains($0) }.map { Array($0.utf8) }
+        guard typed.count >= 2 else { return nil }
+        func same(_ a: [UInt8], _ b: [UInt8]) -> Int? {
+            if a == b { return 0 }
+            let limit = min(a.count, b.count) >= 7 ? 2 : (min(a.count, b.count) >= 4 ? 1 : 0)
+            return limit == 0 ? nil : Self.levenshtein(a, b, limit: limit)
+        }
+        var best: (index: Int, penalty: Int, distance: Int)?
+        var tie = false
+        for i in 0..<nameWords.count {
+            let words = nameWords[i].filter { !filler.contains(String(decoding: $0, as: UTF8.self)) }
+            guard !words.isEmpty, abs(words.count - typed.count) <= 1 else { continue }
+            var usedTyped = Set<Int>()
+            var missing = 0
+            var distance = 0
+            for w in words {
+                var hit: (Int, Int)?
+                for (t, q) in typed.enumerated() where !usedTyped.contains(t) {
+                    if let d = same(q, w), d < (hit?.1 ?? Int.max) { hit = (t, d) }
+                }
+                if let hit { usedTyped.insert(hit.0); distance += hit.1 } else { missing += 1 }
+                if missing > 1 { break }
+            }
+            let extra = typed.count - usedTyped.count
+            let ok = (missing == 0 && extra <= 1) || (missing == 1 && extra == 0 && words.count >= 3)
+            guard ok else { continue }
+            let penalty = missing + extra
+            if let b = best {
+                if penalty < b.penalty || (penalty == b.penalty && distance < b.distance) {
+                    best = (i, penalty, distance); tie = false
+                } else if penalty == b.penalty && distance == b.distance {
+                    tie = true
+                }
+            } else {
+                best = (i, penalty, distance)
+            }
+        }
+        return tie ? nil : best?.index
     }
 
     // MARK: OCR friendly set code lookup
