@@ -1,0 +1,296 @@
+import Foundation
+
+struct PrintRef: Hashable {
+    let cardIndex: Int
+    let printIndex: Int
+}
+
+/// Immutable, thread-safe lookup structure over the whole card pool.
+final class CardIndex: @unchecked Sendable {
+    let cards: [CardInfo]
+    let sets: [CardSetInfo]
+    let builtAt: Date
+
+    private let byId: [Int: Int]
+    private let byNameKey: [String: Int]
+    private let byCodeKey: [String: [PrintRef]]
+    private let nameBytes: [[UInt8]]
+    private let nameKeys: [String]
+    let setPrefixes: [String: String]   // "BETB" -> "Beyond The Brave"
+
+    static let empty = CardIndex(cards: [], sets: [])
+
+    init(cards: [CardInfo], sets: [CardSetInfo]) {
+        self.cards = cards
+        self.builtAt = Date()
+        var byId: [Int: Int] = [:]
+        var byNameKey: [String: Int] = [:]
+        var byCodeKey: [String: [PrintRef]] = [:]
+        var nameBytes: [[UInt8]] = []
+        var nameKeys: [String] = []
+        var prefixes: [String: String] = [:]
+        nameBytes.reserveCapacity(cards.count)
+        nameKeys.reserveCapacity(cards.count)
+
+        for (i, card) in cards.enumerated() {
+            byId[card.id] = i
+            for alt in card.imageIds where byId[alt] == nil { byId[alt] = i }
+            let key = NameKey.make(card.name)
+            if byNameKey[key] == nil { byNameKey[key] = i }
+            nameKeys.append(key)
+            nameBytes.append(Array(key.utf8))
+            for (p, print) in card.prints.enumerated() {
+                if let k = SetCode.key(print.setCode) {
+                    byCodeKey[k, default: []].append(PrintRef(cardIndex: i, printIndex: p))
+                }
+                let prefix = SetCode.prefix(print.setCode)
+                if prefixes[prefix] == nil { prefixes[prefix] = print.setName }
+            }
+        }
+        var allSets = sets
+        if allSets.isEmpty {
+            allSets = prefixes.map { CardSetInfo(name: $0.value, code: $0.key, cardCount: 0, date: nil) }
+        }
+        self.sets = allSets.sorted { ($0.date ?? "") > ($1.date ?? "") }
+        self.byId = byId
+        self.byNameKey = byNameKey
+        self.byCodeKey = byCodeKey
+        self.nameBytes = nameBytes
+        self.nameKeys = nameKeys
+        self.setPrefixes = prefixes
+    }
+
+    var isEmpty: Bool { cards.isEmpty }
+
+    // MARK: Lookups
+
+    func card(id: Int) -> CardInfo? {
+        guard let i = byId[id] else { return nil }
+        return cards[i]
+    }
+
+    func card(named name: String) -> CardInfo? {
+        guard let i = byNameKey[NameKey.make(name)] else { return nil }
+        return cards[i]
+    }
+
+    func cardIndex(named name: String) -> Int? {
+        byNameKey[NameKey.make(name)]
+    }
+
+    func print(_ ref: PrintRef) -> CardPrint {
+        cards[ref.cardIndex].prints[ref.printIndex]
+    }
+
+    /// Exact (language independent) set code lookup.
+    func prints(forCode code: String) -> [PrintRef] {
+        guard let key = SetCode.key(code) else { return [] }
+        return byCodeKey[key] ?? []
+    }
+
+    /// Resolves a card from what a CSV/deck list gives us: set code first, then name.
+    func resolve(name: String, setCode: String) -> CardInfo? {
+        if !setCode.isEmpty {
+            let refs = prints(forCode: setCode)
+            if let first = refs.first {
+                let card = cards[first.cardIndex]
+                if name.isEmpty || NameKey.make(card.name) == NameKey.make(name) { return card }
+            }
+        }
+        if let c = card(named: name) { return c }
+        if let m = bestNameMatch(name, minScore: 0.9) { return cards[m.index] }
+        return nil
+    }
+
+    // MARK: OCR friendly set code lookup
+
+    private static let confusions: [Character: [Character]] = [
+        "0": ["O", "D", "Q"], "O": ["0", "D"], "D": ["0", "O"], "Q": ["0", "O"],
+        "1": ["I", "L", "T"], "I": ["1", "L"], "L": ["1", "I"], "T": ["1"],
+        "5": ["S"], "S": ["5"], "8": ["B"], "B": ["8"], "2": ["Z"], "Z": ["2"],
+        "6": ["G"], "G": ["6"], "4": ["A"], "A": ["4"], "7": ["T"]
+    ]
+
+    /// Tries the code as read and a bounded set of OCR confusion variants.
+    func resolveScannedCode(_ raw: String) -> [PrintRef] {
+        let direct = prints(forCode: raw)
+        if !direct.isEmpty { return direct }
+        let up = raw.uppercased()
+        let parts = up.split(separator: "-", maxSplits: 1)
+        guard parts.count == 2 else { return [] }
+        // Only consider prefixes of real sets; this keeps hyphenated rules text ("QUICK-PLAY") cheap.
+        let prefixVariants = Self.variants(Array(parts[0]), limit: 48).filter { setPrefixes[$0] != nil }
+        guard !prefixVariants.isEmpty else { return [] }
+        let restVariants = Self.variants(Array(parts[1]), limit: 96)
+        for p in prefixVariants {
+            for r in restVariants {
+                let refs = prints(forCode: p + "-" + r)
+                if !refs.isEmpty { return refs }
+            }
+        }
+        return []
+    }
+
+    private static func variants(_ chars: [Character], limit: Int) -> [String] {
+        var results: [[Character]] = [chars]
+        for (i, ch) in chars.enumerated() {
+            guard let alts = confusions[ch] else { continue }
+            var next = results
+            for r in results {
+                for a in alts {
+                    var copy = r
+                    copy[i] = a
+                    next.append(copy)
+                    if next.count >= limit { break }
+                }
+                if next.count >= limit { break }
+            }
+            results = next
+            if results.count >= limit { break }
+        }
+        return results.map { String($0) }
+    }
+
+    // MARK: Fuzzy name matching
+
+    struct NameMatch {
+        let index: Int
+        let score: Double
+    }
+
+    /// Best fuzzy match for OCR'd text. Score is 1 - (edit distance / longer length).
+    func bestNameMatch(_ text: String, minScore: Double = 0.75, restrictTo allowed: Set<Int>? = nil) -> NameMatch? {
+        let key = NameKey.make(text)
+        guard key.count >= 3 else { return nil }
+        if let i = byNameKey[key], allowed == nil || allowed!.contains(i) { return NameMatch(index: i, score: 1) }
+        let q = Array(key.utf8)
+        var bestIndex = -1
+        var bestScore = minScore - 0.0001
+
+        for i in 0..<nameBytes.count {
+            if let allowed, !allowed.contains(i) { continue }
+            let n = nameBytes[i]
+            let maxLen = max(n.count, q.count)
+            let lenDiff = abs(n.count - q.count)
+            let upperBound = 1.0 - Double(lenDiff) / Double(maxLen)
+            if upperBound <= bestScore { continue }
+            let limit = Int(Double(maxLen) * (1.0 - bestScore))
+            guard let d = Self.levenshtein(q, n, limit: limit) else { continue }
+            let score = 1.0 - Double(d) / Double(maxLen)
+            if score > bestScore {
+                bestScore = score
+                bestIndex = i
+            }
+        }
+        if bestIndex >= 0 { return NameMatch(index: bestIndex, score: bestScore) }
+
+        // Partial read (e.g. long names cut off): prefix containment.
+        if key.count >= 10 {
+            var candidate: Int?
+            for i in 0..<nameKeys.count where nameKeys[i].hasPrefix(key) {
+                if let allowed, !allowed.contains(i) { continue }
+                if let c = candidate {
+                    if nameKeys[i].count < nameKeys[c].count { candidate = i }
+                } else {
+                    candidate = i
+                }
+            }
+            if let c = candidate {
+                return NameMatch(index: c, score: max(minScore, Double(key.count) / Double(nameKeys[c].count)))
+            }
+        }
+        return nil
+    }
+
+    /// Edit distance with an early exit once the distance is guaranteed to exceed `limit`.
+    static func levenshtein(_ a: [UInt8], _ b: [UInt8], limit: Int) -> Int? {
+        if a.isEmpty { return b.count <= limit ? b.count : nil }
+        if b.isEmpty { return a.count <= limit ? a.count : nil }
+        if abs(a.count - b.count) > limit { return nil }
+        var prev = Array(0...b.count)
+        var curr = [Int](repeating: 0, count: b.count + 1)
+        for i in 1...a.count {
+            curr[0] = i
+            var rowMin = curr[0]
+            let ai = a[i - 1]
+            for j in 1...b.count {
+                let cost = ai == b[j - 1] ? 0 : 1
+                let v = min(prev[j] + 1, curr[j - 1] + 1, prev[j - 1] + cost)
+                curr[j] = v
+                if v < rowMin { rowMin = v }
+            }
+            if rowMin > limit { return nil }
+            swap(&prev, &curr)
+        }
+        let d = prev[b.count]
+        return d <= limit ? d : nil
+    }
+
+    // MARK: Search
+
+    struct SearchFilter: Equatable {
+        var kind: String = "All"          // All, Monster, Spell, Trap, Extra
+        var attribute: String = "All"
+        var race: String = "All"
+        var setPrefixes: Set<String> = []
+        var setMode: SetMode = .includesAny
+        var searchText: Bool = false
+
+        enum SetMode: String, CaseIterable {
+            case includesAny = "Includes any"
+            case excludes = "Excludes"
+        }
+
+        var isDefault: Bool {
+            kind == "All" && attribute == "All" && race == "All" && setPrefixes.isEmpty
+        }
+    }
+
+    func search(_ query: String, filter: SearchFilter = SearchFilter(), limit: Int = 300) -> [CardInfo] {
+        let q = query.trimmingCharacters(in: .whitespaces).lowercased()
+        let qKey = NameKey.make(q)
+        var prefixHits: [CardInfo] = []
+        var otherHits: [CardInfo] = []
+
+        for (i, card) in cards.enumerated() {
+            if !matches(card, filter: filter) { continue }
+            if qKey.isEmpty {
+                otherHits.append(card)
+            } else if nameKeys[i].hasPrefix(qKey) {
+                prefixHits.append(card)
+            } else if nameKeys[i].contains(qKey) || (card.archetype.map { NameKey.make($0).contains(qKey) } ?? false) {
+                otherHits.append(card)
+            } else if filter.searchText, card.desc.lowercased().contains(q) {
+                otherHits.append(card)
+            }
+            if prefixHits.count + otherHits.count >= limit * 3 { break }
+        }
+        prefixHits.sort { $0.name.count < $1.name.count }
+        if !qKey.isEmpty { otherHits.sort { $0.name < $1.name } }
+        return Array((prefixHits + otherHits).prefix(limit))
+    }
+
+    private func matches(_ card: CardInfo, filter: SearchFilter) -> Bool {
+        switch filter.kind {
+        case "Monster": if !card.isMonster { return false }
+        case "Spell": if !card.isSpell { return false }
+        case "Trap": if !card.isTrap { return false }
+        case "Extra": if !card.isExtraDeck { return false }
+        default: break
+        }
+        if filter.attribute != "All", card.attribute?.uppercased() != filter.attribute.uppercased() { return false }
+        if filter.race != "All", card.race != filter.race { return false }
+        if !filter.setPrefixes.isEmpty {
+            let has = card.prints.contains { filter.setPrefixes.contains(SetCode.prefix($0.setCode)) }
+            switch filter.setMode {
+            case .includesAny: if !has { return false }
+            case .excludes: if has { return false }
+            }
+        }
+        return true
+    }
+
+    var allRaces: [String] {
+        Array(Set(cards.compactMap { $0.race })).sorted()
+    }
+}

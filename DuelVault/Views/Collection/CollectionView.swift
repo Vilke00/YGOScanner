@@ -1,0 +1,505 @@
+import SwiftUI
+import UIKit
+import SwiftData
+import UniformTypeIdentifiers
+
+enum CollectionSegment: String, CaseIterable, Identifiable {
+    case all = "ALL"
+    case folders = "FOLDERS"
+    case decks = "DECKS"
+    var id: String { rawValue }
+}
+
+enum ItemSort: String, CaseIterable, Identifiable {
+    case value = "Current value"
+    case name = "Name"
+    case dateAdded = "Date added"
+    case pricePaid = "Price paid"
+    case profit = "Profit amount"
+    case setNumber = "Set number"
+    case quantity = "Quantity"
+    var id: String { rawValue }
+}
+
+enum ItemLayout: String, CaseIterable, Identifiable {
+    case grid = "Grid"
+    case list = "List"
+    var id: String { rawValue }
+}
+
+enum ItemSorter {
+    static func sort(_ items: [CollectionItem], by sort: ItemSort, ascending: Bool, index: CardIndex, source: PriceSource) -> [CollectionItem] {
+        var priceCache: [UUID: Double] = [:]
+        func price(_ i: CollectionItem) -> Double {
+            if let p = priceCache[i.uid] { return p }
+            let p = Pricing.price(for: i, index: index, source: source) ?? 0
+            priceCache[i.uid] = p
+            return p
+        }
+        let sorted = items.sorted { a, b in
+            switch sort {
+            case .value: return price(a) * Double(a.quantity) < price(b) * Double(b.quantity)
+            case .name: return a.cardName.localizedCaseInsensitiveCompare(b.cardName) == .orderedAscending
+            case .dateAdded: return a.dateAdded < b.dateAdded
+            case .pricePaid: return (a.pricePaid ?? 0) < (b.pricePaid ?? 0)
+            case .profit: return (price(a) - (a.pricePaid ?? 0)) < (price(b) - (b.pricePaid ?? 0))
+            case .setNumber: return a.setCode < b.setCode
+            case .quantity: return a.quantity < b.quantity
+            }
+        }
+        return ascending ? sorted : sorted.reversed()
+    }
+
+    static func filter(_ items: [CollectionItem], text: String) -> [CollectionItem] {
+        let q = text.trimmingCharacters(in: .whitespaces)
+        guard !q.isEmpty else { return items }
+        let key = NameKey.make(q)
+        return items.filter {
+            $0.nameKey.contains(key) || $0.setCode.localizedCaseInsensitiveContains(q) ||
+                $0.setName.localizedCaseInsensitiveContains(q) || $0.rarity.localizedCaseInsensitiveContains(q)
+        }
+    }
+}
+
+struct CollectionView: View {
+    @Binding var tab: AppTab
+
+    @Environment(CardDatabase.self) private var db
+    @Environment(\.modelContext) private var context
+    @AppStorage(PriceSource.storageKey) private var priceSource: PriceSource = .cardmarket
+    @AppStorage("collectionSort") private var sort: ItemSort = .value
+    @AppStorage("collectionAscending") private var ascending = false
+    @AppStorage("collectionLayout") private var layout: ItemLayout = .grid
+    @AppStorage("hideStored") private var hideStored = false
+
+    @Query private var items: [CollectionItem]
+    @Query(sort: \Folder.createdAt) private var folders: [Folder]
+    @Query(sort: \Deck.updatedAt, order: .reverse) private var decks: [Deck]
+
+    @State private var segment: CollectionSegment = .all
+    @State private var searchText = ""
+    @State private var selecting = false
+    @State private var selection: Set<UUID> = []
+    @State private var showDisplay = false
+    @State private var showNewFolder = false
+    @State private var showNewDeck = false
+    @State private var newName = ""
+    @State private var showImportSorted = false
+    @State private var showDeckImport = false
+    @State private var showMove = false
+    @State private var showDeleteConfirm = false
+    @State private var editingItem: CollectionItem?
+    @State private var shareFile: ExportFile?
+
+    var body: some View {
+        NavigationStack {
+            VStack(spacing: 10) {
+                header
+                searchBar
+                content
+            }
+            .background(Theme.background)
+            .toolbar(.hidden, for: .navigationBar)
+            .appDestinations()
+            .safeAreaInset(edge: .bottom) {
+                if selecting { selectionBar }
+            }
+            .sheet(isPresented: $showDisplay) { DisplayOptionsSheet() }
+            .sheet(isPresented: $showImportSorted) { SortedImportView() }
+            .sheet(isPresented: $showDeckImport) { DeckImportView() }
+            .sheet(item: $editingItem) { item in ItemEditorSheet(item: item) }
+            .sheet(item: $shareFile) { file in ActivityView(items: [file.url]) }
+            .sheet(isPresented: $showMove) {
+                DestinationPickerSheet(title: "Move \(selectedItems.count) to…") { folder, deck in
+                    CollectionActions.move(selectedItems, toFolder: folder, toDeck: deck)
+                    try? context.save()
+                    endSelection()
+                }
+            }
+            .alert("New folder", isPresented: $showNewFolder) {
+                TextField("Name", text: $newName)
+                Button("Create") { createFolder() }
+                Button("Cancel", role: .cancel) {}
+            }
+            .alert("New deck", isPresented: $showNewDeck) {
+                TextField("Name", text: $newName)
+                Button("Create") { createDeck() }
+                Button("Cancel", role: .cancel) {}
+            }
+            .confirmationDialog("Delete \(selection.count) stacks?", isPresented: $showDeleteConfirm, titleVisibility: .visible) {
+                Button("Delete", role: .destructive) {
+                    for item in selectedItems { context.delete(item) }
+                    try? context.save()
+                    endSelection()
+                }
+            }
+        }
+    }
+
+    // MARK: Header
+
+    private var header: some View {
+        HStack {
+            Menu {
+                Button { showDisplay = true } label: { Label("Display", systemImage: "slider.horizontal.3") }
+            } label: {
+                Image(systemName: "line.3.horizontal")
+                    .frame(width: 40, height: 40)
+                    .background(Circle().fill(Theme.surface))
+            }
+            Spacer()
+            PillPicker(options: CollectionSegment.allCases, selection: $segment) { $0.rawValue }
+            Spacer()
+            Menu {
+                Button { selecting = true; segment = .all } label: { Label("Select", systemImage: "checklist") }
+                Menu {
+                    Button { showImportSorted = true } label: { Label("Import from Sorted (CSV)", systemImage: "s.circle") }
+                    Button { showDeckImport = true } label: { Label("Import deck (YDK, list, link)", systemImage: "rectangle.stack.badge.plus") }
+                } label: { Label("Import", systemImage: "square.and.arrow.down") }
+                Menu {
+                    Button { exportSorted() } label: { Label("Sorted (CSV)", systemImage: "s.circle") }
+                    Button { copyList() } label: { Label("Copy list to clipboard", systemImage: "doc.on.doc") }
+                } label: { Label("Export", systemImage: "square.and.arrow.up") }
+                Divider()
+                Button { newName = ""; showNewFolder = true } label: { Label("New folder", systemImage: "folder.badge.plus") }
+                Button { newName = ""; showNewDeck = true } label: { Label("New deck", systemImage: "rectangle.stack.badge.plus") }
+            } label: {
+                Image(systemName: "ellipsis")
+                    .frame(width: 40, height: 40)
+                    .background(Circle().fill(Theme.surface))
+            }
+        }
+        .foregroundStyle(.white)
+        .padding(.horizontal)
+        .padding(.top, 6)
+    }
+
+    private var searchBar: some View {
+        HStack(spacing: 8) {
+            HStack {
+                Image(systemName: "magnifyingglass").foregroundStyle(Theme.secondaryText)
+                TextField(segment == .all ? "Search all" : "Search", text: $searchText)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                if !searchText.isEmpty {
+                    Button { searchText = "" } label: {
+                        Image(systemName: "xmark.circle.fill").foregroundStyle(Theme.secondaryText)
+                    }
+                }
+            }
+            .padding(10)
+            .background(Capsule().fill(Theme.surface))
+            if segment == .all {
+                Button { showDisplay = true } label: {
+                    Image(systemName: "line.3.horizontal.decrease")
+                        .frame(width: 40, height: 40)
+                        .background(Circle().fill(Theme.surface))
+                }
+                .foregroundStyle(.white)
+            }
+        }
+        .padding(.horizontal)
+    }
+
+    // MARK: Content
+
+    @ViewBuilder
+    private var content: some View {
+        switch segment {
+        case .all: allItems
+        case .folders: folderList
+        case .decks: deckList
+        }
+    }
+
+    private var visibleItems: [CollectionItem] {
+        let base = hideStored ? items.filter { $0.folder == nil && $0.deck == nil } : items
+        return ItemSorter.sort(ItemSorter.filter(base, text: searchText), by: sort, ascending: ascending,
+                               index: db.index, source: priceSource)
+    }
+
+    private var selectedItems: [CollectionItem] { items.filter { selection.contains($0.uid) } }
+
+    @ViewBuilder
+    private var allItems: some View {
+        let list = visibleItems
+        if items.isEmpty {
+            ScrollView {
+                EmptyStateView(icon: "rectangle.portrait.on.rectangle.portrait", title: "No cards yet",
+                               message: "Scan cards or import your Sorted collection to see them here.",
+                               actionTitle: "Scan cards", action: { tab = .scan })
+                Button("Import from Sorted") { showImportSorted = true }
+                    .padding(.top, 4)
+            }
+        } else {
+            ScrollView {
+                HStack {
+                    Text("\(list.reduce(0) { $0 + $1.quantity }) cards · \(Money.format(Pricing.value(of: list, index: db.index, source: priceSource), priceSource))")
+                        .font(.footnote)
+                        .foregroundStyle(Theme.secondaryText)
+                    Spacer()
+                }
+                .padding(.horizontal)
+                ItemCollectionGrid(items: list, layout: layout, selecting: selecting, selection: $selection) { item in
+                    editingItem = item
+                }
+                .padding(.horizontal, 10)
+                .padding(.bottom, 20)
+            }
+        }
+    }
+
+    private var folderList: some View {
+        ScrollView {
+            LazyVStack(spacing: 12) {
+                let filtered = folders.filter { searchText.isEmpty || $0.name.localizedCaseInsensitiveContains(searchText) }
+                ForEach(filtered) { folder in
+                    NavigationLink(value: folder) {
+                        let value = Pricing.value(of: folder.items, index: db.index, source: priceSource)
+                        let paid = Pricing.paid(of: folder.items)
+                        ListCoverCard(title: folder.name, coverCardId: folder.coverCardId, count: folder.cardCount,
+                                      valueText: Money.format(value, priceSource),
+                                      deltaText: paid > 0 ? Money.delta(current: value, paid: paid, priceSource) : nil,
+                                      deltaPositive: value >= paid)
+                    }
+                    .buttonStyle(.plain)
+                }
+                Button { newName = ""; showNewFolder = true } label: {
+                    Label("New folder", systemImage: "folder.badge.plus")
+                        .frame(maxWidth: .infinity)
+                        .padding()
+                        .cardSurface()
+                }
+                .buttonStyle(.plain)
+            }
+            .padding(.horizontal)
+            .padding(.bottom, 20)
+        }
+    }
+
+    private var deckList: some View {
+        let ownership = OwnershipIndex(items: items)
+        return ScrollView {
+            LazyVStack(spacing: 12) {
+                let filtered = decks.filter { searchText.isEmpty || $0.name.localizedCaseInsensitiveContains(searchText) }
+                ForEach(filtered) { deck in
+                    NavigationLink(value: deck) {
+                        let analysis = DeckAnalysis(deck: deck, ownership: ownership)
+                        ListCoverCard(title: deck.name, coverCardId: deck.coverCardId, count: deck.cardCount,
+                                      valueText: Money.format(Pricing.value(of: deck.storedItems, index: db.index, source: priceSource), priceSource),
+                                      completion: (owned: analysis.totalCovered, needed: analysis.totalNeeded),
+                                      isDeck: true)
+                    }
+                    .buttonStyle(.plain)
+                }
+                HStack(spacing: 12) {
+                    Button { newName = ""; showNewDeck = true } label: {
+                        Label("New deck", systemImage: "plus")
+                            .frame(maxWidth: .infinity)
+                            .padding()
+                            .cardSurface()
+                    }
+                    Button { showDeckImport = true } label: {
+                        Label("Import deck", systemImage: "square.and.arrow.down")
+                            .frame(maxWidth: .infinity)
+                            .padding()
+                            .cardSurface()
+                    }
+                }
+                .buttonStyle(.plain)
+            }
+            .padding(.horizontal)
+            .padding(.bottom, 20)
+        }
+    }
+
+    // MARK: Selection
+
+    private var selectionBar: some View {
+        HStack(spacing: 14) {
+            Button("Done") { endSelection() }
+                .font(.subheadline.bold())
+            Spacer()
+            Text("\(selection.count) selected")
+                .font(.subheadline)
+                .foregroundStyle(Theme.secondaryText)
+            Spacer()
+            Button {
+                if selection.count == visibleItems.count { selection = [] } else { selection = Set(visibleItems.map { $0.uid }) }
+            } label: { Image(systemName: "checklist.checked") }
+            Button { showMove = true } label: { Image(systemName: "folder") }
+                .disabled(selection.isEmpty)
+            Button { showDeleteConfirm = true } label: { Image(systemName: "trash") }
+                .disabled(selection.isEmpty)
+                .tint(Theme.red)
+        }
+        .font(.title3)
+        .padding(.horizontal, 20)
+        .padding(.vertical, 12)
+        .background(.ultraThinMaterial)
+    }
+
+    private func endSelection() {
+        selecting = false
+        selection = []
+    }
+
+    // MARK: Actions
+
+    private func createFolder() {
+        let name = newName.trimmingCharacters(in: .whitespaces)
+        guard !name.isEmpty else { return }
+        context.insert(Folder(name: name))
+        try? context.save()
+        segment = .folders
+    }
+
+    private func createDeck() {
+        let name = newName.trimmingCharacters(in: .whitespaces)
+        guard !name.isEmpty else { return }
+        context.insert(Deck(name: name))
+        try? context.save()
+        segment = .decks
+    }
+
+    private func exportSorted() {
+        let csv = SortedCSV.export(items: items, decks: decks, index: db.index, source: priceSource)
+        let df = DateFormatter()
+        df.dateFormat = "yyyy-MM-dd"
+        shareFile = ExportFile.write(csv, name: "DuelVault-Sorted-\(df.string(from: Date())).csv")
+    }
+
+    private func copyList() {
+        let grouped = Dictionary(grouping: items, by: { $0.cardName })
+        let text = grouped.keys.sorted().map { name in
+            "\(grouped[name]!.reduce(0) { $0 + $1.quantity }) \(name)"
+        }.joined(separator: "\n")
+        UIPasteboard.general.string = text
+    }
+}
+
+/// Grid / list of collection stacks with optional multi-select.
+struct ItemCollectionGrid: View {
+    let items: [CollectionItem]
+    let layout: ItemLayout
+    let selecting: Bool
+    @Binding var selection: Set<UUID>
+    let onTap: (CollectionItem) -> Void
+
+    @Environment(CardDatabase.self) private var db
+    @AppStorage(PriceSource.storageKey) private var priceSource: PriceSource = .cardmarket
+    @AppStorage("showLocation") private var showLocation = false
+
+    let columns = [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)]
+
+    var body: some View {
+        switch layout {
+        case .grid:
+            LazyVGrid(columns: columns, spacing: 10) {
+                ForEach(items) { item in
+                    Button { tap(item) } label: {
+                        VStack(alignment: .leading, spacing: 3) {
+                            CardTile(cardId: item.cardId, quantity: item.quantity,
+                                     priceText: Money.format(Pricing.price(for: item, index: db.index, source: priceSource), priceSource),
+                                     anyPrint: item.isAnyPrint,
+                                     selected: selecting ? selection.contains(item.uid) : nil)
+                            if showLocation, item.folder != nil || item.deck != nil {
+                                Label(item.locationName, systemImage: item.deck != nil ? "rectangle.stack" : "folder")
+                                    .font(.caption2)
+                                    .foregroundStyle(Theme.secondaryText)
+                                    .lineLimit(1)
+                            }
+                        }
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+        case .list:
+            LazyVStack(spacing: 0) {
+                ForEach(items) { item in
+                    Button { tap(item) } label: {
+                        HStack {
+                            if selecting {
+                                Image(systemName: selection.contains(item.uid) ? "checkmark.circle.fill" : "circle")
+                                    .foregroundStyle(selection.contains(item.uid) ? Theme.accent : Theme.secondaryText)
+                            }
+                            CardRow(cardId: item.cardId, name: item.cardName,
+                                    subtitle: subtitle(item), quantity: item.quantity,
+                                    trailing: Money.format(Pricing.price(for: item, index: db.index, source: priceSource), priceSource))
+                        }
+                        .padding(.vertical, 6)
+                        .padding(.horizontal, 6)
+                    }
+                    .buttonStyle(.plain)
+                    Divider().overlay(Theme.stroke)
+                }
+            }
+        }
+    }
+
+    private func subtitle(_ item: CollectionItem) -> String {
+        var parts: [String] = []
+        parts.append(item.isAnyPrint ? "Any print" : item.setCode)
+        if !item.rarity.isEmpty { parts.append(item.rarity) }
+        parts.append(CardCondition.short(for: item.condition))
+        parts.append(CardLanguage.flag(for: item.language))
+        if showLocation { parts.append(item.locationName) }
+        return parts.joined(separator: " · ")
+    }
+
+    private func tap(_ item: CollectionItem) {
+        if selecting {
+            if selection.contains(item.uid) { selection.remove(item.uid) } else { selection.insert(item.uid) }
+        } else {
+            onTap(item)
+        }
+    }
+}
+
+struct DisplayOptionsSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    @AppStorage("collectionSort") private var sort: ItemSort = .value
+    @AppStorage("collectionAscending") private var ascending = false
+    @AppStorage("collectionLayout") private var layout: ItemLayout = .grid
+    @AppStorage("hideStored") private var hideStored = false
+    @AppStorage("showLocation") private var showLocation = false
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    Toggle("Hide items in decks & folders", isOn: $hideStored)
+                    Toggle("Show location", isOn: $showLocation)
+                } footer: {
+                    Text("Hiding shows only loose cards in the ALL view.")
+                }
+                Section("Sort") {
+                    Picker("Order", selection: $ascending) {
+                        Text("Ascending").tag(true)
+                        Text("Descending").tag(false)
+                    }
+                    .pickerStyle(.segmented)
+                    Picker("Sort by", selection: $sort) {
+                        ForEach(ItemSort.allCases) { Text($0.rawValue).tag($0) }
+                    }
+                    .pickerStyle(.inline)
+                    .labelsHidden()
+                }
+                Section("Layout") {
+                    Picker("Layout", selection: $layout) {
+                        ForEach(ItemLayout.allCases) { Text($0.rawValue).tag($0) }
+                    }
+                    .pickerStyle(.segmented)
+                }
+            }
+            .navigationTitle("Display")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button { dismiss() } label: { Image(systemName: "checkmark") }
+                }
+            }
+        }
+        .presentationDetents([.medium, .large])
+    }
+}

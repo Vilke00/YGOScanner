@@ -1,0 +1,74 @@
+name: Build IPA
+
+on:
+  push:
+    branches: ["**"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Select Xcode
+        run: |
+          sudo xcode-select -s "$(ls -d /Applications/Xcode_16*.app | sort -V | tail -1)"
+          xcodebuild -version
+
+      - name: Build (unsigned)
+        run: |
+          set -o pipefail
+          xcodebuild \
+            -project DuelVault.xcodeproj \
+            -target DuelVault \
+            -configuration Release \
+            -sdk iphoneos \
+            SYMROOT="$PWD/build" \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            build 2>&1 | tee build.log | grep -E "error:|warning: unre|BUILD (SUCCEEDED|FAILED)" || true
+          test -d build/Release-iphoneos/DuelVault.app
+
+      - name: Show errors
+        if: failure()
+        run: grep -E "error:" build.log | sort -u | head -200 || true
+
+      - name: Package IPA
+        run: |
+          mkdir -p Payload
+          cp -R build/Release-iphoneos/DuelVault.app Payload/
+          zip -qr DuelVault.ipa Payload
+          ls -lh DuelVault.ipa
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DuelVault-ipa
+          path: DuelVault.ipa
+
+      - name: Publish release
+        if: always() && hashFiles('DuelVault.ipa') != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          BRANCH="${GITHUB_REF_NAME//\//-}"
+          TAG="build-${BRANCH}"
+          gh release delete "$TAG" --yes --cleanup-tag -R "$GITHUB_REPOSITORY" || true
+          gh release create "$TAG" DuelVault.ipa -R "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" --prerelease \
+            --title "DuelVault ($GITHUB_REF_NAME) – ${GITHUB_SHA::7}" \
+            --notes "Nepotpisan IPA. Instaliraj preko Sideloadly ili AltStore (oni ga potpisuju tvojim Apple ID-jem)."
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: build-log
+          path: build.log
