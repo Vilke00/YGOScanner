@@ -122,15 +122,17 @@ struct CollectionView: View {
                     endSelection()
                 }
             }
-            .alert("New folder", isPresented: $showNewFolder) {
-                TextField("Name", text: $newName)
-                Button("Create") { createFolder() }
-                Button("Cancel", role: .cancel) {}
+            .sheet(isPresented: $showNewFolder) {
+                NameEditorSheet(title: "New folder", initialName: "", actionTitle: "Create") { n in
+                    newName = n
+                    createFolder()
+                }
             }
-            .alert("New deck", isPresented: $showNewDeck) {
-                TextField("Name", text: $newName)
-                Button("Create") { createDeck() }
-                Button("Cancel", role: .cancel) {}
+            .sheet(isPresented: $showNewDeck) {
+                NameEditorSheet(title: "New deck", initialName: "", actionTitle: "Create") { n in
+                    newName = n
+                    createDeck()
+                }
             }
             .confirmationDialog("Delete \(selection.count) stacks?", isPresented: $showDeleteConfirm, titleVisibility: .visible) {
                 Button("Delete", role: .destructive) {

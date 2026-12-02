@@ -173,3 +173,61 @@ struct ActivityView: UIViewControllerRepresentable {
 func pluralize(_ count: Int, _ singular: String, _ plural: String? = nil) -> String {
     "\(count) \(count == 1 ? singular : (plural ?? singular + "s"))"
 }
+
+/// Sheet for naming a deck or folder: a full-width, multi-line field instead of the tiny alert one.
+struct NameEditorSheet: View {
+    let title: String
+    let initialName: String
+    var actionTitle: String = "Save"
+    let onSave: (String) -> Void
+
+    @Environment(\.dismiss) private var dismiss
+    @State private var name = ""
+    @FocusState private var focused: Bool
+
+    private var trimmed: String { name.trimmingCharacters(in: .whitespacesAndNewlines) }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    TextField("Name", text: $name, axis: .vertical)
+                        .font(.title3)
+                        .lineLimit(1...4)
+                        .padding(.vertical, 6)
+                        .focused($focused)
+                        .submitLabel(.done)
+                        .onChange(of: name) { _, v in
+                            // Return in a multi-line field means "done", not a new line.
+                            if v.contains("\n") {
+                                name = v.replacingOccurrences(of: "\n", with: "")
+                                save()
+                            }
+                        }
+                        .accessibilityIdentifier("nameEditor.field")
+                }
+            }
+            .navigationTitle(title)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button(actionTitle) { save() }
+                        .disabled(trimmed.isEmpty)
+                        .accessibilityIdentifier("nameEditor.save")
+                }
+            }
+            .onAppear {
+                name = initialName
+                focused = true
+            }
+        }
+        .presentationDetents([.medium])
+    }
+
+    private func save() {
+        guard !trimmed.isEmpty else { return }
+        onSave(trimmed)
+        dismiss()
+    }
+}

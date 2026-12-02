@@ -94,13 +94,11 @@ struct DeckDetailView: View {
         .confirmationDialog("Delete \(deck.name)?", isPresented: $showDelete, titleVisibility: .visible) {
             Button("Delete deck (cards go back to collection)", role: .destructive) { deleteDeck() }
         }
-        .alert("Rename deck", isPresented: $showRename) {
-            TextField("Name", text: $newName)
-            Button("Save") {
-                let n = newName.trimmingCharacters(in: .whitespaces)
-                if !n.isEmpty { deck.name = n; try? context.save() }
+        .sheet(isPresented: $showRename) {
+            NameEditorSheet(title: "Rename deck", initialName: newName) { n in
+                deck.name = n
+                try? context.save()
             }
-            Button("Cancel", role: .cancel) {}
         }
     }
 

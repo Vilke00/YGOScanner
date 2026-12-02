@@ -107,13 +107,11 @@ struct FolderDetailView: View {
                 selecting = false
             }
         }
-        .alert("Rename folder", isPresented: $showRename) {
-            TextField("Name", text: $newName)
-            Button("Save") {
-                let n = newName.trimmingCharacters(in: .whitespaces)
-                if !n.isEmpty { folder.name = n; try? context.save() }
+        .sheet(isPresented: $showRename) {
+            NameEditorSheet(title: "Rename folder", initialName: newName) { n in
+                folder.name = n
+                try? context.save()
             }
-            Button("Cancel", role: .cancel) {}
         }
         .confirmationDialog("Delete \(folder.name)?", isPresented: $showDelete, titleVisibility: .visible) {
             Button("Delete folder, keep cards in collection") {

@@ -137,13 +137,18 @@ final class DuelVaultUserFlowTests: XCTestCase {
             tapTab("Collection")
             tap(element("segment.DECKS"), "DECKS segment")
             if tap(element("decks.new"), "New deck") {
-                let alertField = app.alerts.firstMatch.textFields.firstMatch
-                if alertField.waitForExistence(timeout: 5) {
-                    alertField.typeText("Test Deck")
-                    safeTap(app.alerts.firstMatch.buttons["Create"], "Create")
+                let field = element("nameEditor.field")
+                if field.waitForExistence(timeout: 5) {
+                    field.typeText("Test Deck")
+                    shot("new-deck-name")
+                    tap(element("nameEditor.save"), "Create deck")
                 }
             }
             if tap(element("deck.Test Deck"), "Test Deck") {
+                renameDeck(to: "My Spellcaster Test Deck With A Long Name")
+                check(app.navigationBars["My Spellcaster Test Deck With A Long Name"].waitForExistence(timeout: 5),
+                      "Renaming the deck shows the new name")
+                renameDeck(to: "Test Deck")
                 tapAny("Import deck list")
                 let editor = element("deckimport.text")
                 if tap(editor, "Deck list text editor") {
@@ -362,6 +367,20 @@ final class DuelVaultUserFlowTests: XCTestCase {
     private func tapTab(_ name: String) {
         let tab = app.tabBars.buttons[name]
         if tab.waitForExistence(timeout: 5) { safeTap(tab, "tab \(name)") } else { check(false, "Tab \(name) missing") }
+    }
+
+    private func renameDeck(to name: String) {
+        guard tap(element("deck.menu"), "Deck menu") else { return }
+        tapAny("Rename")
+        let field = element("nameEditor.field")
+        guard field.waitForExistence(timeout: 5) else { check(false, "Rename shows a name field"); return }
+        check(field.frame.width > 250, "Rename field is wide (\(Int(field.frame.width)) pt)")
+        // The field opens focused with the cursor after the current name.
+        _ = waitUntil(1) { false }
+        let current = (field.value as? String) ?? ""
+        field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: current.count + 3) + name)
+        shot("rename-deck")
+        tap(element("nameEditor.save"), "Save name")
     }
 
     /// Types into the collection search (empty text clears it), the way a user finds one card in a long grid.
