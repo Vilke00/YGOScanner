@@ -199,6 +199,9 @@ final class DuelVaultUserFlowTests: XCTestCase {
                     let code = String(print.identifier.dropFirst("print.".count))
                     let note = scrollTo(element("wishlistItem.note"))
                     if tap(note, "Note field") { note.typeText("Near Mint, English") }
+                    check(app.keyboards.firstMatch.waitForExistence(timeout: 3), "Keyboard opens for the note")
+                    app.navigationBars.staticTexts["Wishlist card"].firstMatch.tap()
+                    check(waitUntil(3) { !self.app.keyboards.firstMatch.exists }, "Tapping outside the field hides the keyboard")
                     shot("wishlist-item")
                     tap(element("wishlistItem.done"), "Wishlist item done")
                     let row = element("wishlist.row.Pot of Desires")

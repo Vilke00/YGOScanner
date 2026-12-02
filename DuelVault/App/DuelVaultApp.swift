@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 import SwiftData
 
 @main
@@ -48,6 +49,12 @@ struct RootView: View {
                 .tag(AppTab.wishlist)
         }
         .tint(.white)
+        // Dragging any list or form down hides the keyboard; tapping outside a field does too.
+        .scrollDismissesKeyboard(.interactively)
+        .onAppear { KeyboardDismisser.shared.installOnAllWindows() }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in
+            KeyboardDismisser.shared.installOnAllWindows()
+        }
         .task { await db.bootstrap() }
         .onChange(of: db.index.builtAt) { _, _ in relink() }
     }
