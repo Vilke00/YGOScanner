@@ -251,6 +251,8 @@ DuelVault/
 - [ ] Provera ROI mapiranja (da li crop zaista odgovara okviru na ekranu) i rotacije preview-a.
 - [ ] Provera importa spila sa YGOPRODeck linka (HTML struktura).
 - [x] Ponovni import istog Sorted fajla: import ekran nudi „Add to what I have“ / „Replace my collection“ (Replace briše karte, foldere i spilove uz potvrdu; wishlist i prodaje ostaju).
+- [x] Kolekcija grupiše stack-ove istog printa (ime + set kod bez jezika + retkost + edicija + jezik) u jednu pločicu bez obzira na lokaciju (`ItemGroup` u `CollectionView.swift`); dodir na grupu sa više stack-ova otvara `StackPickerSheet` (lista lokacija, „Merge stacks in the same place“).
+- [x] Slike po printu (`Services/PrintImages.swift`): Yugipedia skenovi `{WikiName}-{SET}-{LANG}-{Rarity}-{Ed}.png` preko `api.php?generator=allimages`, skidaju se jednom, smanjuju na 720 px i čuvaju u Application Support/print-images; Settings → Images prekidač. Preuzimanje sa img.yugipedia.com nije provereno iz kontejnera.
 - [ ] Display opcija **Group by** iz referentne app (Attribute & card type, Level & Rank, Set…) nije implementirana. Implementirani su samo Sort, Grid/List, Hide items in decks & folders i Show location.
 - [ ] Nije implementirano iz reference: Draw Hand, Custom order, Placeholders „Replace from Collection“ po jednoj karti (postoji globalni Pull), Marketplaces / Buy linkovi, istorija cena, sealed proizvodi u pretrazi.
 - [ ] Wishlist se ne briše automatski kad se karta skenira. Postoji dugme „Remove N cards you now own“ i „Got it“ (swipe).

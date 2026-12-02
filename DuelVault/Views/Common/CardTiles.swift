@@ -8,10 +8,12 @@ struct CardTile: View {
     var dimmed: Bool = false
     var anyPrint: Bool = false
     var selected: Bool? = nil
+    /// The exact print, to show its own scan (foil, set) instead of the generic image.
+    var spec: PrintSpec? = nil
 
     var body: some View {
         ZStack(alignment: .bottom) {
-            CardArt(cardId: cardId)
+            PrintCardArt(cardId: cardId, spec: spec)
                 .opacity(dimmed ? 0.35 : 1)
             HStack(spacing: 4) {
                 if let quantity { Badge(text: "\(quantity)") }
@@ -134,10 +136,11 @@ struct CardRow: View {
     var quantity: Int? = nil
     var trailing: String? = nil
     var trailingColor: Color = .white
+    var spec: PrintSpec? = nil
 
     var body: some View {
         HStack(spacing: 12) {
-            CardArt(cardId: cardId)
+            PrintCardArt(cardId: cardId, spec: spec)
                 .frame(width: 44)
             VStack(alignment: .leading, spacing: 3) {
                 Text(name)

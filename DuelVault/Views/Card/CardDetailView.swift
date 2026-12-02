@@ -279,7 +279,8 @@ struct CardDetailView: View {
                         CardRow(cardId: item.cardId, name: item.isAnyPrint ? "Any print" : "\(item.setCode) · \(item.rarity)",
                                 subtitle: "\(item.locationName) · \(CardCondition.short(for: item.condition)) · \(Printing.short(for: item.printing)) · \(CardLanguage.flag(for: item.language))",
                                 quantity: item.quantity,
-                                trailing: Money.format(Pricing.price(for: item, index: db.index, source: priceSource), priceSource))
+                                trailing: Money.format(Pricing.price(for: item, index: db.index, source: priceSource), priceSource),
+                                spec: PrintSpec(item: item))
                     }
                     .buttonStyle(.plain)
                     .padding(10)

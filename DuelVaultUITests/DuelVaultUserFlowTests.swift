@@ -63,8 +63,20 @@ final class DuelVaultUserFlowTests: XCTestCase {
                 check(dm.waitForExistence(timeout: 5), "Search 'dark' shows Dark Magician")
                 check(!element("item.Raigeki").exists, "Search 'dark' hides Raigeki")
                 shot("collection-search")
-                clear(search)
                 dismissKeyboard()
+                // Same print in a folder (2) and a deck (1): one tile, the stacks listed on tap.
+                if tap(element("item.Dark Magician"), "Grouped Dark Magician") {
+                    check(element("stack.Spellcasters").waitForExistence(timeout: 5)
+                          && element("stack.Dark Magician Deck").exists,
+                          "Grouped tile lists the folder and the deck stack")
+                    shot("stack-picker")
+                    tap(element("stack.done"), "Close stack list")
+                    _ = waitUntil(3) { !self.element("stack.Spellcasters").exists }
+                }
+                if tap(search, "Collection search field") {
+                    clear(search)
+                    dismissKeyboard()
+                }
             }
         }
 

@@ -11,6 +11,7 @@ struct SettingsView: View {
     @AppStorage("scanPrinting") private var scanPrinting = Printing.firstEdition.rawValue
     @AppStorage("scanLanguage") private var scanLanguage = "en"
     @AppStorage("scanHaptics") private var haptics = true
+    @AppStorage(PrintImageStore.enabledKey) private var printImages = true
     @Query private var items: [CollectionItem]
     @Query private var decks: [Deck]
     @Query private var folders: [Folder]
@@ -45,6 +46,15 @@ struct SettingsView: View {
                         ForEach(CardLanguage.allCases) { Text("\($0.flag) \($0.label)").tag($0.rawValue) }
                     }
                     Toggle("Vibrate on scan", isOn: $haptics)
+                }
+
+                Section {
+                    Toggle("Show each card's own print", isOn: $printImages)
+                        .accessibilityIdentifier("settings.printImages")
+                } header: {
+                    Text("Images")
+                } footer: {
+                    Text("Collection cards show a scan of the exact print you own (set, rarity, foil, edition, language) from Yugipedia when one exists. Each image is downloaded once and kept on the phone. Off: the standard image for every print.")
                 }
 
                 Section {

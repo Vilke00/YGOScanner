@@ -404,6 +404,36 @@ struct CollectionView: View {
 }
 
 /// Grid / list of collection stacks with optional multi-select.
+/// Stacks of the same print (card, set code, rarity, edition, language) shown as one tile, wherever
+/// they are kept. Opening a group with several stacks lists them so one can be edited.
+struct ItemGroup: Identifiable {
+    let id: String
+    var items: [CollectionItem]
+    var first: CollectionItem { items[0] }
+    var quantity: Int { items.reduce(0) { $0 + $1.quantity } }
+
+    static func key(_ item: CollectionItem) -> String {
+        [item.nameKey, SetCode.key(item.setCode) ?? item.setCode.uppercased(), item.rarity.lowercased(),
+         item.isAnyPrint ? "" : item.printing.lowercased(), item.language.lowercased()].joined(separator: "|")
+    }
+
+    /// Keeps the sorted order: a group sits where its first stack was.
+    static func make(_ items: [CollectionItem]) -> [ItemGroup] {
+        var groups: [ItemGroup] = []
+        var index: [String: Int] = [:]
+        for item in items {
+            let k = key(item)
+            if let i = index[k] {
+                groups[i].items.append(item)
+            } else {
+                index[k] = groups.count
+                groups.append(ItemGroup(id: k, items: [item]))
+            }
+        }
+        return groups
+    }
+}
+
 struct ItemCollectionGrid: View {
     let items: [CollectionItem]
     let layout: ItemLayout
@@ -414,71 +444,219 @@ struct ItemCollectionGrid: View {
     @Environment(CardDatabase.self) private var db
     @AppStorage(PriceSource.storageKey) private var priceSource: PriceSource = .cardmarket
     @AppStorage("showLocation") private var showLocation = false
+    @State private var openGroup: ItemGroup?
 
     let columns = [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)]
 
     var body: some View {
-        switch layout {
-        case .grid:
-            LazyVGrid(columns: columns, spacing: 10) {
-                ForEach(items) { item in
-                    Button { tap(item) } label: {
-                        VStack(alignment: .leading, spacing: 3) {
-                            CardTile(cardId: item.cardId, quantity: item.quantity,
-                                     priceText: Money.format(Pricing.price(for: item, index: db.index, source: priceSource), priceSource),
-                                     anyPrint: item.isAnyPrint,
-                                     selected: selecting ? selection.contains(item.uid) : nil)
-                            if showLocation, item.folder != nil || item.deck != nil {
-                                Label(item.locationName, systemImage: item.deck != nil ? "rectangle.stack" : "folder")
-                                    .font(.caption2)
-                                    .foregroundStyle(Theme.secondaryText)
-                                    .lineLimit(1)
-                            }
-                        }
+        let groups = ItemGroup.make(items)
+        Group {
+            switch layout {
+            case .grid:
+                LazyVGrid(columns: columns, spacing: 10) {
+                    ForEach(groups) { group in
+                        Button { tap(group) } label: { gridCell(group) }
+                            .buttonStyle(.plain)
+                            .accessibilityIdentifier("item.\(group.first.cardName)")
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityIdentifier("item.\(item.cardName)")
+                }
+            case .list:
+                LazyVStack(spacing: 0) {
+                    ForEach(groups) { group in
+                        Button { tap(group) } label: { listRow(group) }
+                            .buttonStyle(.plain)
+                            .accessibilityIdentifier("item.\(group.first.cardName)")
+                        Divider().overlay(Theme.stroke)
+                    }
                 }
             }
-        case .list:
-            LazyVStack(spacing: 0) {
-                ForEach(items) { item in
-                    Button { tap(item) } label: {
-                        HStack {
-                            if selecting {
-                                Image(systemName: selection.contains(item.uid) ? "checkmark.circle.fill" : "circle")
-                                    .foregroundStyle(selection.contains(item.uid) ? Theme.accent : Theme.secondaryText)
+        }
+        .sheet(item: $openGroup) { group in
+            StackPickerSheet(group: group) { item in
+                openGroup = nil
+                // Let this sheet close before the editor sheet opens.
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { onTap(item) }
+            }
+            .presentationDetents([.medium, .large])
+        }
+    }
+
+    private func priceText(_ item: CollectionItem) -> String {
+        Money.format(Pricing.price(for: item, index: db.index, source: priceSource), priceSource)
+    }
+
+    private func isSelected(_ group: ItemGroup) -> Bool {
+        group.items.allSatisfy { selection.contains($0.uid) }
+    }
+
+    private func locations(_ group: ItemGroup) -> String {
+        var names: [String] = []
+        for item in group.items where !names.contains(item.locationName) { names.append(item.locationName) }
+        return names.joined(separator: ", ")
+    }
+
+    @ViewBuilder
+    private func gridCell(_ group: ItemGroup) -> some View {
+        let item = group.first
+        VStack(alignment: .leading, spacing: 3) {
+            CardTile(cardId: item.cardId, quantity: group.quantity,
+                     priceText: priceText(item),
+                     anyPrint: item.isAnyPrint,
+                     selected: selecting ? isSelected(group) : nil,
+                     spec: PrintSpec(item: item))
+            if showLocation, group.items.contains(where: { $0.folder != nil || $0.deck != nil }) {
+                Label(locations(group), systemImage: group.items.count == 1 && item.deck != nil ? "rectangle.stack" : "folder")
+                    .font(.caption2)
+                    .foregroundStyle(Theme.secondaryText)
+                    .lineLimit(1)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func listRow(_ group: ItemGroup) -> some View {
+        let item = group.first
+        HStack {
+            if selecting {
+                let on = isSelected(group)
+                Image(systemName: on ? "checkmark.circle.fill" : "circle")
+                    .foregroundStyle(on ? Theme.accent : Theme.secondaryText)
+            }
+            CardRow(cardId: item.cardId, name: item.cardName,
+                    subtitle: subtitle(group), quantity: group.quantity,
+                    trailing: priceText(item),
+                    spec: PrintSpec(item: item))
+        }
+        .padding(.vertical, 6)
+        .padding(.horizontal, 6)
+    }
+
+    private func subtitle(_ group: ItemGroup) -> String {
+        let item = group.first
+        var parts: [String] = []
+        parts.append(item.isAnyPrint ? "Any print" : item.setCode)
+        if !item.rarity.isEmpty { parts.append(item.rarity) }
+        let conditions = Set(group.items.map(\.condition))
+        if conditions.count == 1 { parts.append(CardCondition.short(for: item.condition)) }
+        parts.append(CardLanguage.flag(for: item.language))
+        if showLocation { parts.append(locations(group)) }
+        return parts.joined(separator: " · ")
+    }
+
+    private func tap(_ group: ItemGroup) {
+        if selecting {
+            let uids = group.items.map(\.uid)
+            if isSelected(group) { selection.subtract(uids) } else { selection.formUnion(uids) }
+        } else if group.items.count == 1 {
+            onTap(group.first)
+        } else {
+            openGroup = group
+        }
+    }
+}
+
+/// The stacks behind one grouped tile: where each is, how many, condition and price paid.
+/// Stacks that differ only in where they are kept can be merged when they sit in the same place.
+struct StackPickerSheet: View {
+    let group: ItemGroup
+    let onPick: (CollectionItem) -> Void
+
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.modelContext) private var context
+    @State private var merged = false
+
+    private var mergeable: [[CollectionItem]] {
+        Dictionary(grouping: group.items.filter { $0.modelContext != nil }) { item in
+            [item.folder?.uid.uuidString ?? "", item.deck?.uid.uuidString ?? "", item.condition,
+             item.setCode.uppercased(), item.printing].joined(separator: "|")
+        }
+        .values.filter { $0.count > 1 }
+    }
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section {
+                    ForEach(group.items.filter { $0.modelContext != nil }) { item in
+                        Button { onPick(item) } label: {
+                            HStack(spacing: 12) {
+                                PrintCardArt(cardId: item.cardId, spec: PrintSpec(item: item))
+                                    .frame(width: 40)
+                                VStack(alignment: .leading, spacing: 3) {
+                                    Label(item.locationName, systemImage: item.deck != nil ? "rectangle.stack" : (item.folder != nil ? "folder" : "tray"))
+                                        .font(.subheadline.weight(.semibold))
+                                    Text(details(item))
+                                        .font(.caption)
+                                        .foregroundStyle(Theme.secondaryText)
+                                }
+                                Spacer()
+                                Text("×\(item.quantity)")
+                                    .font(.headline)
+                                Image(systemName: "chevron.right")
+                                    .font(.caption)
+                                    .foregroundStyle(Theme.secondaryText)
                             }
-                            CardRow(cardId: item.cardId, name: item.cardName,
-                                    subtitle: subtitle(item), quantity: item.quantity,
-                                    trailing: Money.format(Pricing.price(for: item, index: db.index, source: priceSource), priceSource))
                         }
-                        .padding(.vertical, 6)
-                        .padding(.horizontal, 6)
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier("stack.\(item.locationName)")
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityIdentifier("item.\(item.cardName)")
-                    Divider().overlay(Theme.stroke)
+                } footer: {
+                    Text("Same print, kept as separate stacks. Tap one to edit, move or sell it.")
+                }
+                if !mergeable.isEmpty && !merged {
+                    Section {
+                        Button {
+                            mergeStacks()
+                        } label: {
+                            Label("Merge stacks in the same place", systemImage: "square.stack.3d.down.right")
+                        }
+                        .accessibilityIdentifier("stack.merge")
+                    } footer: {
+                        Text("Stacks in the same folder or deck with the same condition become one; price paid is averaged.")
+                    }
+                }
+            }
+            .navigationTitle("\(group.first.cardName) · \(group.quantity)")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button { dismiss() } label: { Image(systemName: "checkmark") }
+                        .accessibilityIdentifier("stack.done")
                 }
             }
         }
     }
 
-    private func subtitle(_ item: CollectionItem) -> String {
-        var parts: [String] = []
-        parts.append(item.isAnyPrint ? "Any print" : item.setCode)
-        if !item.rarity.isEmpty { parts.append(item.rarity) }
-        parts.append(CardCondition.short(for: item.condition))
-        parts.append(CardLanguage.flag(for: item.language))
-        if showLocation { parts.append(item.locationName) }
+    private func details(_ item: CollectionItem) -> String {
+        var parts = [CardCondition.short(for: item.condition), item.printing]
+        if let paid = item.pricePaid, paid > 0 { parts.append("paid " + String(format: "%.2f", paid) + item.paidSymbol) }
+        if let date = item.dateBought { parts.append(date.formatted(date: .abbreviated, time: .omitted)) }
         return parts.joined(separator: " · ")
     }
 
-    private func tap(_ item: CollectionItem) {
-        if selecting {
-            if selection.contains(item.uid) { selection.remove(item.uid) } else { selection.insert(item.uid) }
-        } else {
-            onTap(item)
+    private func mergeStacks() {
+        var removed: [CollectionItem] = []
+        for stacks in mergeable {
+            let keep = stacks[0]
+            let rest = Array(stacks.dropFirst())
+            let total = stacks.reduce(0) { $0 + $1.quantity }
+            let priced = stacks.filter { $0.pricePaid != nil }
+            if !priced.isEmpty, Set(priced.map(\.paidSymbol)).count == 1 {
+                let count = priced.reduce(0) { $0 + $1.quantity }
+                let paidTotal = priced.reduce(0.0) { $0 + ($1.pricePaid ?? 0) * Double($1.quantity) }
+                keep.pricePaid = (paidTotal / Double(max(count, 1)) * 100).rounded() / 100
+                keep.paidCurrency = priced[0].paidCurrency
+            }
+            let dates = stacks.compactMap(\.dateBought)
+            if let earliest = dates.min() { keep.dateBought = earliest }
+            keep.quantity = total
+            removed += rest
+        }
+        merged = true
+        dismiss()
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 400_000_000)
+            for item in removed { context.delete(item) }
         }
     }
 }

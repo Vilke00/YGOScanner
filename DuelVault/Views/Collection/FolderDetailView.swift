@@ -165,7 +165,7 @@ struct ItemEditorSheet: View {
             Form {
                 Section {
                     HStack(alignment: .top, spacing: 14) {
-                        CardArt(cardId: item.cardId, kind: .full)
+                        PrintCardArt(cardId: item.cardId, spec: PrintSpec(item: item), kind: .full)
                             .frame(width: 96)
                         VStack(alignment: .leading, spacing: 6) {
                             Text(item.cardName).font(.headline)
