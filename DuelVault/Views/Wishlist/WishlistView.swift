@@ -55,6 +55,19 @@ struct WishlistView: View {
                                             quantity: w.quantity,
                                             trailing: Money.format(Pricing.price(card: c, setCode: w.setCode, rarity: w.rarity, source: priceSource), priceSource))
                                 }
+                                Button {
+                                    withAnimation { context.delete(w) }
+                                    try? context.save()
+                                } label: {
+                                    Image(systemName: "heart.fill")
+                                        .foregroundStyle(Theme.red)
+                                        .padding(.leading, 6)
+                                }
+                                .buttonStyle(.borderless)
+                                .accessibilityLabel("Remove from wishlist")
+                            }
+                            .contextMenu {
+                                Button(role: .destructive) { context.delete(w); try? context.save() } label: { Label("Remove from wishlist", systemImage: "heart.slash") }
                             }
                             .swipeActions(edge: .trailing) {
                                 Button(role: .destructive) { context.delete(w); try? context.save() } label: { Label("Remove", systemImage: "trash") }
@@ -70,7 +83,7 @@ struct WishlistView: View {
                             }
                         }
                     } footer: {
-                        Text("Swipe left for “Got it” (adds the card to your collection) or to remove.")
+                        Text("Tap the heart to remove a card. Swipe left for “Got it” (adds the card to your collection).")
                     }
                     let fulfilled = wishlist.filter { ownership.owned($0.nameKey) >= $0.quantity }
                     if !fulfilled.isEmpty {

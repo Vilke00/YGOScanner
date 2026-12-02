@@ -79,12 +79,21 @@ struct CardDetailView: View {
             ToolbarItemGroup(placement: .topBarTrailing) {
                 Button { addPrint = AddRequest(setCode: "") } label: { Image(systemName: "plus") }
                 Button {
-                    CollectionActions.addToWishlist(cardId: card.id, name: card.name, quantity: 1, mode: .increment,
-                                                    existing: wishlist, context: context)
-                    try? context.save()
-                    show("Added to wishlist")
+                    let key = NameKey.make(card.name)
+                    let onList = wishlist.filter { $0.nameKey == key }
+                    if onList.isEmpty {
+                        CollectionActions.addToWishlist(cardId: card.id, name: card.name, quantity: 1, mode: .increment,
+                                                        existing: wishlist, context: context)
+                        try? context.save()
+                        show("Added to wishlist")
+                    } else {
+                        for w in onList { context.delete(w) }
+                        try? context.save()
+                        show("Removed from wishlist")
+                    }
                 } label: {
                     Image(systemName: wishlist.contains(where: { $0.nameKey == NameKey.make(card.name) }) ? "heart.fill" : "heart")
+                        .foregroundStyle(wishlist.contains(where: { $0.nameKey == NameKey.make(card.name) }) ? Theme.red : Color.white)
                 }
                 Menu {
                     Button { showAddToDeck = true } label: { Label("Add to deck…", systemImage: "rectangle.stack.badge.plus") }
