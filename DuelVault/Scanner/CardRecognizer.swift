@@ -155,7 +155,10 @@ final class CardRecognizer: @unchecked Sendable {
             let lines = OCR.recognize(image, orientation: o)
             mostLines = max(mostLines, lines.count)
             if lines.isEmpty { continue }
-            if let c = identify(lines: lines) { return (c, lines.count) }
+            if var c = identify(lines: lines) {
+                if c.isAnyPrint { refinePrint(&c, image: image, orientation: o) }
+                return (c, lines.count)
+            }
         }
         return (nil, mostLines)
     }
@@ -258,6 +261,10 @@ final class CardRecognizer: @unchecked Sendable {
         }
 
         let card = index.cards[cardIndex]
+        if prints.isEmpty, let found = Self.fuzzyPrint(of: card, in: lines) {
+            prints = found.prints
+            if codeLanguage == nil { codeLanguage = SetCode.languagePart(found.code) }
+        }
         if prints.isEmpty, let lock = lockedSetPrefix {
             let inSet = card.prints.filter { SetCode.prefix($0.setCode) == lock }
             let codes = Set(inSet.compactMap { SetCode.key($0.setCode) })
@@ -277,6 +284,111 @@ final class CardRecognizer: @unchecked Sendable {
             confidence: confidence,
             method: method
         )
+    }
+
+    // MARK: Print (set code) refinement
+
+    /// Where the set code sits on a card, as fractions of the card's height:
+    /// under the artwork (most cards) and bottom left (Pendulum monsters).
+    private static let codeBands: [ClosedRange<CGFloat>] = [0.64...0.80, 0.84...0.95]
+
+    /// Reads the set code again from zoomed-in strips of the card. The code is tiny, so OCR on the
+    /// whole card often misses it even when the name is read perfectly.
+    func refinePrint(_ c: inout ScanCandidate, image: CGImage, orientation: CGImagePropertyOrientation) {
+        guard c.isRecognized, let card = index.card(id: c.cardId) ?? index.card(named: c.cardName),
+              card.prints.count > 0 else { return }
+        let upright = CIImage(cgImage: image).oriented(orientation)
+        let extent = upright.extent
+        for band in Self.codeBands {
+            // CIImage origin is bottom-left.
+            let rect = CGRect(x: extent.minX, y: extent.minY + extent.height * (1 - band.upperBound),
+                              width: extent.width, height: extent.height * (band.upperBound - band.lowerBound))
+            let strip = upright.cropped(to: rect).transformed(by: CGAffineTransform(translationX: -rect.minX, y: -rect.minY))
+            let scale = min(3.0, 2400.0 / max(rect.width, 1))
+            let zoomed = scale > 1.05 ? strip.applyingFilter("CILanczosScaleTransform", parameters: ["inputScale": scale, "inputAspectRatio": 1.0]) : strip
+            guard let cg = OCR.ciContext.createCGImage(zoomed, from: zoomed.extent) else { continue }
+            let lines = OCR.recognize(cg, minimumTextHeight: 0.05)
+            if lines.isEmpty { continue }
+            if let found = Self.exactPrint(of: card, in: lines, index: index) ?? Self.fuzzyPrint(of: card, in: lines) {
+                Self.apply(found.prints, code: found.code, to: &c, defaultLanguage: defaultLanguage)
+                return
+            }
+        }
+    }
+
+    /// A set code read exactly (or through the OCR confusion table) that belongs to this card.
+    private static func exactPrint(of card: CardInfo, in lines: [OCRLine], index: CardIndex) -> (code: String, prints: [CardPrint])? {
+        for line in lines {
+            for cand in line.candidates {
+                for code in extractCodes(cand) {
+                    let refs = index.resolveScannedCode(code).filter { index.cards[$0.cardIndex].id == card.id }
+                    if let first = refs.first {
+                        let p = index.print(first)
+                        return (code, card.prints(matchingCode: p.setCode))
+                    }
+                }
+            }
+        }
+        return nil
+    }
+
+    /// The card is already known (by name or passcode): compare everything that looks like a set code
+    /// with this card's own prints only, so a half-read "MP22-EN25T" still finds MP22-EN257.
+    static func fuzzyPrint(of card: CardInfo, in lines: [OCRLine]) -> (code: String, prints: [CardPrint])? {
+        var keys: [String: [CardPrint]] = [:]
+        for p in card.prints { if let k = SetCode.key(p.setCode) { keys[k, default: []].append(p) } }
+        guard !keys.isEmpty else { return nil }
+        var best: (code: String, key: String, distance: Int)?
+        var tie = false
+        for line in lines {
+            for cand in line.candidates {
+                for token in codeLikeTokens(cand) {
+                    guard let tk = SetCode.key(token) else { continue }
+                    let t = Array(tk.utf8)
+                    for k in keys.keys {
+                        let limit = k.count >= 8 ? 2 : 1
+                        guard let d = CardIndex.levenshtein(t, Array(k.utf8), limit: limit) else { continue }
+                        if best == nil || d < best!.distance {
+                            best = (token, k, d); tie = false
+                        } else if d == best!.distance && k != best!.key {
+                            tie = true
+                        }
+                    }
+                }
+            }
+        }
+        guard let best, !tie, let prints = keys[best.key] else { return nil }
+        return (best.code, prints)
+    }
+
+    /// Words that could be a set code: "MP22-EN257", "MP22 EN257", "MP22-EN25T".
+    private static func codeLikeTokens(_ text: String) -> [String] {
+        var s = text.uppercased()
+        for dash in ["—", "–", "−", "_", "‐", "‑", "~"] { s = s.replacingOccurrences(of: dash, with: "-") }
+        s = s.replacingOccurrences(of: " -", with: "-").replacingOccurrences(of: "- ", with: "-")
+        var out = extractCodes(s)
+        let words = s.split(separator: " ").map { String($0.filter { $0.isLetter || $0.isNumber || $0 == "-" }) }
+        for w in words where w.contains("-") && (6...13).contains(w.count) { out.append(w) }
+        // "MP22 EN257" (dash not read)
+        for i in 0..<max(0, words.count - 1) {
+            let a = words[i], b = words[i + 1]
+            if (2...5).contains(a.count), (3...7).contains(b.count), !a.contains("-"), !b.contains("-") {
+                out.append(a + "-" + b)
+            }
+        }
+        return out
+    }
+
+    private static func apply(_ prints: [CardPrint], code: String, to c: inout ScanCandidate, defaultLanguage: String) {
+        guard let first = prints.first else { return }
+        let rarities = Array(NSOrderedSet(array: prints.map { $0.rarity }).compactMap { $0 as? String })
+        c.setCode = first.setCode
+        c.setName = first.setName
+        c.rarityOptions = rarities
+        c.rarity = rarities.count == 1 ? rarities[0] : ""
+        if let lang = SetCode.languagePart(code).flatMap({ CardLanguage.fromSetCodeLanguage($0)?.rawValue }) {
+            c.language = lang
+        }
     }
 
     static func extractCodes(_ text: String) -> [String] {

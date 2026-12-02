@@ -61,6 +61,13 @@ struct DeckImportView: View {
                 Section { DatabaseStatusBanner() }
             }
             Section {
+                nameField
+            } header: {
+                Text("Deck name")
+            } footer: {
+                Text(targetDeck == nil ? "Leave empty to use the name from the file or link." : "Change it to rename this deck.")
+            }
+            Section {
                 TextEditor(text: $text)
                     .focused($editorFocused)
                     .accessibilityIdentifier("deckimport.text")
@@ -126,11 +133,11 @@ struct DeckImportView: View {
         let ownedTotal = deck.total - missingTotal
 
         return List {
+            Section("Deck name") {
+                nameField
+            }
             Section {
-                if targetDeck == nil {
-                    TextField("Deck name", text: $name)
-                        .font(.headline)
-                } else {
+                if targetDeck != nil {
                     Toggle("Replace current list", isOn: $replaceExisting)
                 }
                 HStack {
@@ -192,9 +199,38 @@ struct DeckImportView: View {
                     .foregroundStyle(.black)
             }
             .padding()
-            .disabled(targetDeck == nil && name.trimmingCharacters(in: .whitespaces).isEmpty)
             .accessibilityIdentifier("deckimport.create")
         }
+    }
+
+    private var nameField: some View {
+        HStack {
+            TextField(targetDeck?.name ?? "e.g. Spellcaster slop", text: $name, axis: .vertical)
+                .font(.title3.weight(.semibold))
+                .lineLimit(1...3)
+                .submitLabel(.done)
+                .onChange(of: name) { _, v in
+                    if v.contains("\n") { name = v.replacingOccurrences(of: "\n", with: "") }
+                }
+                .accessibilityIdentifier("deckimport.name")
+            if !name.isEmpty {
+                Button { name = "" } label: {
+                    Image(systemName: "xmark.circle.fill").foregroundStyle(Theme.secondaryText)
+                }
+                .buttonStyle(.borderless)
+                .accessibilityLabel("Clear name")
+            }
+        }
+        .padding(.vertical, 4)
+    }
+
+    /// The name to use: what the user typed, else the file/link name, else the deck being imported into.
+    private func finalName(_ parsed: ParsedDeck) -> String {
+        let typed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !typed.isEmpty { return typed }
+        if let targetDeck { return targetDeck.name }
+        let fromFile = parsed.name.trimmingCharacters(in: .whitespacesAndNewlines)
+        return fromFile.isEmpty ? "Imported deck" : fromFile
     }
 
     private func stat(_ title: String, _ value: String, _ color: Color) -> some View {
@@ -213,7 +249,7 @@ struct DeckImportView: View {
             var d = try DeckParser.parse(text, index: db.index)
             if d.cards.isEmpty { throw DeckIOError.empty }
             if d.name.isEmpty { d.name = "Imported deck" }
-            name = d.name
+            if name.trimmingCharacters(in: .whitespaces).isEmpty, targetDeck == nil { name = d.name }
             parsed = d
         } catch let e {
             error = e.localizedDescription
@@ -228,7 +264,7 @@ struct DeckImportView: View {
             var d = try await DeckParser.fetch(url, index: db.index)
             if d.cards.isEmpty { throw DeckIOError.noDeckFound }
             if d.name.isEmpty { d.name = "Imported deck" }
-            name = d.name
+            if name.trimmingCharacters(in: .whitespaces).isEmpty, targetDeck == nil { name = d.name }
             parsed = d
         } catch let e {
             error = e.localizedDescription
@@ -246,7 +282,7 @@ struct DeckImportView: View {
         }
         text = String(decoding: data, as: UTF8.self)
         parseText()
-        if parsed != nil, name == "Imported deck" {
+        if parsed != nil, targetDeck == nil, name == "Imported deck" || name.isEmpty {
             name = url.deletingPathExtension().lastPathComponent
             parsed?.name = name
         }
@@ -256,12 +292,13 @@ struct DeckImportView: View {
         let deck: Deck
         if let targetDeck {
             deck = targetDeck
+            deck.name = finalName(parsed)
             if replaceExisting {
                 for e in deck.entries { context.delete(e) }
                 deck.entries = []
             }
         } else {
-            deck = Deck(name: name.trimmingCharacters(in: .whitespaces))
+            deck = Deck(name: finalName(parsed))
             context.insert(deck)
         }
         var order = (deck.entries.map { $0.sortIndex }.max() ?? 0) + 1

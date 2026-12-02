@@ -62,6 +62,9 @@ final class ScannerModel: ObservableObject {
     private var emptyFrames = 0
     private var pendingName: String?
     private var pendingCount = 0
+    /// A card recognized by name but without a readable set code: wait a moment for a frame that shows the code.
+    private var waitingForCode: (name: String, since: Date)?
+    private static let codeWait: TimeInterval = 1.5
     private var guideFrame: CGRect = .zero
     private var previewFrame: CGRect = .zero
 
@@ -126,12 +129,17 @@ final class ScannerModel: ObservableObject {
             if emptyFrames >= 3 {
                 lastAddedName = nil
                 pendingName = nil
+                waitingForCode = nil
             }
             return
         }
         emptyFrames = 0
-        // Same card still under the camera: wait until it's removed before counting it again.
-        if c.cardName == lastAddedName { return }
+        // Same card still under the camera: wait until it's removed before counting it again,
+        // but if a later frame finally reads its set code, fill in the print we didn't know.
+        if c.cardName == lastAddedName {
+            upgradeLastPrint(with: c)
+            return
+        }
         if c.confidence < 0.95 {
             if pendingName == c.cardName {
                 pendingCount += 1
@@ -141,6 +149,16 @@ final class ScannerModel: ObservableObject {
             }
             if pendingCount < 2 { return }
         }
+        // No set code yet: give the camera a moment to read it before falling back to "Any print".
+        if c.isAnyPrint, c.isRecognized, lockedSet == nil {
+            if let w = waitingForCode, w.name == c.cardName {
+                if Date().timeIntervalSince(w.since) < Self.codeWait { return }
+            } else {
+                waitingForCode = (c.cardName, Date())
+                return
+            }
+        }
+        waitingForCode = nil
         pendingName = nil
         lastAddedName = c.cardName
         if bulk {
@@ -152,10 +170,36 @@ final class ScannerModel: ObservableObject {
         if hapticsOn { UINotificationFeedbackGenerator().notificationOccurred(.success) }
     }
 
+    /// The card was added as "Any print"; a newer frame of the same card read its set code.
+    private func upgradeLastPrint(with c: ScanCandidate) {
+        guard !c.isAnyPrint, let last = lastFound, last.cardId == c.cardId, last.isAnyPrint,
+              let i = scanned.firstIndex(where: { $0.id == last.id }) else { return }
+        if pendingConfirm?.id == last.id { return }
+        var updated = scanned[i]
+        updated.setCode = c.setCode
+        updated.setName = c.setName
+        updated.rarity = c.rarity
+        updated.rarityOptions = c.rarityOptions
+        updated.language = c.language
+        updated.method = c.method
+        // Same print already in the list: merge into it.
+        if let j = scanned.firstIndex(where: { $0.id != updated.id && $0.cardId == updated.cardId && $0.setCode == updated.setCode
+            && $0.rarity == updated.rarity && $0.language == updated.language }) {
+            scanned[j].quantity += updated.quantity
+            lastFound = scanned[j]
+            scanned.remove(at: i)
+        } else {
+            scanned[i] = updated
+            lastFound = updated
+        }
+        if hapticsOn { UIImpactFeedbackGenerator(style: .light).impactOccurred() }
+    }
+
     /// Lets the same card be scanned again (e.g. another copy) without removing it from view.
     func scanAgain() {
         lastAddedName = nil
         pendingName = nil
+        waitingForCode = nil
         paused = false
     }
 

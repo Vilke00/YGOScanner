@@ -162,6 +162,7 @@ final class DuelVaultUserFlowTests: XCTestCase {
                     let done = app.toolbars.buttons["Done"].firstMatch
                     if done.waitForExistence(timeout: 2) { safeTap(done, "Done") } else { check(false, "Keyboard has a Done button") }
                     tap(element("deckimport.read"), "Read list")
+                    check(element("deckimport.name").waitForExistence(timeout: 5), "Deck import shows a deck name field")
                     shot("deck-import-preview")
                     tap(element("deckimport.create"), "Import into deck")
                 }
