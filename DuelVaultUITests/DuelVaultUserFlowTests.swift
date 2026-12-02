@@ -340,6 +340,10 @@ final class DuelVaultUserFlowTests: XCTestCase {
 
     /// A plain `tap()` on a covered element throws and ends the whole test; tap its center instead and log it.
     private func safeTap(_ e: XCUIElement, _ what: String) {
+        // Menus and sheets animate in; asking for hittability mid-animation fails the whole test.
+        _ = waitUntil(3) { e.exists && e.frame.width > 1 && e.frame.height > 1 }
+        RunLoop.current.run(until: Date().addingTimeInterval(0.4))
+        guard e.exists, e.frame.width > 1 else { check(false, "\(what) has no frame"); return }
         if !e.isHittable { _ = waitUntil(2) { e.isHittable } }
         if e.isHittable {
             e.tap()
