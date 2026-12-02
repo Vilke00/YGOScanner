@@ -192,4 +192,15 @@ enum NameKey {
         let folded = name.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: Locale(identifier: "en_US"))
         return String(folded.lowercased().unicodeScalars.filter { CharacterSet.alphanumerics.contains($0) && $0.isASCII }.map(Character.init))
     }
+
+    /// Order-independent key without filler words, so "Empire of Endymion" (Sorted)
+    /// matches "Endymion Empire" (YGOPRODeck).
+    static func words(_ name: String) -> String {
+        let folded = name.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: Locale(identifier: "en_US")).lowercased()
+        let filler: Set<String> = ["of", "the", "a", "an", "and"]
+        let tokens = folded.split { !($0.isASCII && ($0.isLetter || $0.isNumber)) }
+            .map(String.init)
+            .filter { !filler.contains($0) }
+        return tokens.sorted().joined(separator: " ")
+    }
 }

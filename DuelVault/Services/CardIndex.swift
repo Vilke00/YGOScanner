@@ -13,6 +13,7 @@ final class CardIndex: @unchecked Sendable {
 
     private let byId: [Int: Int]
     private let byNameKey: [String: Int]
+    private let byWordKey: [String: Int]
     private let byCodeKey: [String: [PrintRef]]
     private let nameBytes: [[UInt8]]
     private let nameKeys: [String]
@@ -25,6 +26,7 @@ final class CardIndex: @unchecked Sendable {
         self.builtAt = Date()
         var byId: [Int: Int] = [:]
         var byNameKey: [String: Int] = [:]
+        var byWordKey: [String: Int] = [:]
         var byCodeKey: [String: [PrintRef]] = [:]
         var nameBytes: [[UInt8]] = []
         var nameKeys: [String] = []
@@ -37,6 +39,8 @@ final class CardIndex: @unchecked Sendable {
             for alt in card.imageIds where byId[alt] == nil { byId[alt] = i }
             let key = NameKey.make(card.name)
             if byNameKey[key] == nil { byNameKey[key] = i }
+            let wordKey = NameKey.words(card.name)
+            if !wordKey.isEmpty, byWordKey[wordKey] == nil { byWordKey[wordKey] = i }
             nameKeys.append(key)
             nameBytes.append(Array(key.utf8))
             for (p, print) in card.prints.enumerated() {
@@ -54,6 +58,7 @@ final class CardIndex: @unchecked Sendable {
         self.sets = allSets.sorted { ($0.date ?? "") > ($1.date ?? "") }
         self.byId = byId
         self.byNameKey = byNameKey
+        self.byWordKey = byWordKey
         self.byCodeKey = byCodeKey
         self.nameBytes = nameBytes
         self.nameKeys = nameKeys
@@ -69,13 +74,17 @@ final class CardIndex: @unchecked Sendable {
         return cards[i]
     }
 
+    /// Exact name match, falling back to the same words in another order
+    /// (other apps sometimes use a different English name than YGOPRODeck).
     func card(named name: String) -> CardInfo? {
-        guard let i = byNameKey[NameKey.make(name)] else { return nil }
+        guard let i = cardIndex(named: name) else { return nil }
         return cards[i]
     }
 
     func cardIndex(named name: String) -> Int? {
-        byNameKey[NameKey.make(name)]
+        if let i = byNameKey[NameKey.make(name)] { return i }
+        let words = NameKey.words(name)
+        return words.isEmpty ? nil : byWordKey[words]
     }
 
     func print(_ ref: PrintRef) -> CardPrint {
@@ -92,10 +101,14 @@ final class CardIndex: @unchecked Sendable {
     func resolve(name: String, setCode: String) -> CardInfo? {
         if !setCode.isEmpty {
             let refs = prints(forCode: setCode)
-            if let first = refs.first {
-                let card = cards[first.cardIndex]
-                if name.isEmpty || NameKey.make(card.name) == NameKey.make(name) { return card }
-            }
+            var seen = Set<Int>()
+            let candidates = refs.map(\.cardIndex).filter { seen.insert($0).inserted }
+            let key = NameKey.make(name)
+            if let i = candidates.first(where: { name.isEmpty || nameKeys[$0] == key }) { return cards[i] }
+            if let i = cardIndex(named: name), candidates.contains(i) { return cards[i] }
+            // A set code belongs to one card; trust it when the name is spelled differently
+            // (e.g. Sorted "Empire of Endymion" vs YGOPRODeck "Endymion Empire").
+            if candidates.count == 1 { return cards[candidates[0]] }
         }
         if let c = card(named: name) { return c }
         if let m = bestNameMatch(name, minScore: 0.9) { return cards[m.index] }

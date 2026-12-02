@@ -23,6 +23,7 @@ struct DeckDetailView: View {
     @State private var shareFile: ExportFile?
     @State private var toast: String?
     @State private var showMissing = false
+    @State private var collapsedBoards: Set<String> = []
 
     let columns = [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)]
 
@@ -183,27 +184,51 @@ struct DeckDetailView: View {
     // MARK: Boards
 
     private func boardSection(_ board: DeckBoard, entries: [DeckEntry], analysis: DeckAnalysis) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                Text(board.rawValue).font(.title3.bold())
-                Spacer()
-                Text("\(entries.reduce(0) { $0 + $1.quantity })")
-                    .font(.subheadline.monospacedDigit())
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 4)
-                    .background(Capsule().stroke(Theme.stroke))
-            }
-            .padding(.horizontal)
-            LazyVGrid(columns: columns, spacing: 12) {
-                ForEach(entries) { entry in
-                    Button { editingEntry = entry } label: {
-                        DeckEntryTile(entry: entry, status: analysis.statuses[entry.uid] ?? EntryStatus())
+        let isCollapsed = collapsedBoards.contains(board.rawValue)
+        let total = entries.reduce(0) { $0 + $1.quantity }
+        return VStack(alignment: .leading, spacing: 10) {
+            Button {
+                withAnimation(.easeInOut(duration: 0.2)) {
+                    if isCollapsed {
+                        collapsedBoards.remove(board.rawValue)
+                    } else {
+                        collapsedBoards.insert(board.rawValue)
                     }
-                    .buttonStyle(.plain)
                 }
+            } label: {
+                HStack {
+                    Image(systemName: "chevron.right")
+                        .font(.subheadline.weight(.bold))
+                        .rotationEffect(.degrees(isCollapsed ? 0 : 90))
+                        .foregroundStyle(Theme.secondaryText)
+                    Text(board.rawValue).font(.title3.bold())
+                    Spacer()
+                    Text("\(total)")
+                        .font(.subheadline.monospacedDigit())
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 4)
+                        .background(Capsule().stroke(Theme.stroke))
+                }
+                .contentShape(Rectangle())
             }
-            .padding(.horizontal, 10)
+            .buttonStyle(.plain)
+            .padding(.horizontal)
+            if !isCollapsed {
+                boardGrid(entries, analysis: analysis)
+            }
         }
+    }
+
+    private func boardGrid(_ entries: [DeckEntry], analysis: DeckAnalysis) -> some View {
+        LazyVGrid(columns: columns, spacing: 12) {
+            ForEach(entries) { entry in
+                Button { editingEntry = entry } label: {
+                    DeckEntryTile(entry: entry, status: analysis.statuses[entry.uid] ?? EntryStatus())
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(.horizontal, 10)
     }
 
     // MARK: Menu
@@ -218,6 +243,18 @@ struct DeckDetailView: View {
                 show(n == 0 ? "Nothing missing" : "\(n) cards on your wishlist")
             } label: { Label("Add missing to wishlist", systemImage: "heart") }
             Button { showMissing = true } label: { Label("Missing cards", systemImage: "list.bullet") }
+            Button {
+                withAnimation {
+                    if collapsedBoards.isEmpty {
+                        collapsedBoards = Set(DeckBoard.allCases.map(\.rawValue))
+                    } else {
+                        collapsedBoards.removeAll()
+                    }
+                }
+            } label: {
+                Label(collapsedBoards.isEmpty ? "Collapse all sections" : "Expand all sections",
+                      systemImage: collapsedBoards.isEmpty ? "rectangle.compress.vertical" : "rectangle.expand.vertical")
+            }
             Menu {
                 Button { shareFile = ExportFile.write(DeckExporter.ydk(deck), name: "\(safeName).ydk") } label: { Label("YDK file", systemImage: "doc") }
                 Button { UIPasteboard.general.string = DeckExporter.ydke(deck); show("ydke:// link copied") } label: { Label("Copy ydke:// link", systemImage: "link") }
