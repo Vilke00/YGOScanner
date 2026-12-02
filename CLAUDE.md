@@ -26,8 +26,9 @@ UI je na **engleskom** (kao referentna app). Korisniku je ponuđen prevod na srp
 ## 2. Status
 
 - Napravljen je kompletan Xcode projekat: **SwiftUI + SwiftData, iOS 17+, Swift 5 language mode**, oko 7.600 linija Swift koda, 28 fajlova.
-- ⚠️ **Projekat NIKAD NIJE KOMPAJLIRAN.** Pisan je na Linuxu bez Xcode-a. Urađene su samo statičke provere: balans zagrada i stringova, svi referencirani tipovi postoje, imena parametara se poklapaju.
-  **Prvi korak: build u Xcode-u i ispravka grešaka.**
+- ✅ Projekat se kompajlira u GitHub Actions (`.github/workflows/build-ipa.yml`, macOS runner, Xcode 16). Svaki push pravi nepotpisan `.ipa` u Releases → `build-<grana>`. Logovi jobova se čitaju sa `gh api repos/Vilke00/YGOScanner/actions/jobs/<id>/logs`.
+- UI test (`DuelVaultUITests/`, šema `DuelVault`) se pokreće kad commit poruka sadrži `[uitest]`; screenshotovi + `steps.log` idu u Releases → `uitest-<grana>` (asset se skida sa `gh api -H "Accept: application/octet-stream" repos/Vilke00/YGOScanner/releases/assets/<id>`). App u test modu: argument `-uitest` (baza u memoriji, UserDefaults resetovan), `UITEST_SEED_CSV` env = Sorted CSV koji se uveze kad je baza karata spremna (`App/UITestSupport.swift`).
+- Korisnik instalira `.ipa` preko Sideloadly/AltStore i testira na telefonu.
 - Logika Sorted CSV parsera je testirana Python portom na korisnikovom fajlu i rezultati se poklapaju (sekcija 4).
 - Recognition (OCR), kamera, ROI mapiranje i UI **nisu testirani na uređaju**.
 
@@ -241,7 +242,10 @@ DuelVault/
 
 ## 7. Šta nije urađeno / ideje za dalje
 
-- [ ] **Build + fix kompajlerskih grešaka** (prioritet 1).
+- [x] Build + fix kompajlerskih grešaka.
+- [x] Empire of Endymion: Sorted ime ≠ YGOPRODeck ime („Endymion Empire“) → `CardIndex.resolve` veruje jedinstvenom set kodu; `NameKey.words` za imena sa drugim redosledom reči.
+- [x] Dodir na folder/spil karticu otvarao susednu (prelivanje `.fill` slike) → `allowsHitTesting(false)` + `contentShape`.
+- [x] Sekcije spila se skupljaju; wishlist: set po kartici, uklanjanje po 1, export porudžbine (tekst/CSV); prodaja + Sales history (`SaleRecord`); pretraga po set kodu.
 - [ ] Test skenera na uređaju sa pravim kartama (single, 3×3, binder, foil karte, nemačke karte) i podešavanje pragova.
 - [ ] Provera ROI mapiranja (da li crop zaista odgovara okviru na ekranu) i rotacije preview-a.
 - [ ] Provera importa spila sa YGOPRODeck linka (HTML struktura).

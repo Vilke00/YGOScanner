@@ -42,6 +42,19 @@ DuelVault: Home → ⚙︎ → **Import from Sorted (CSV)** (ili Collection → 
 - U spilu: zeleno *In Deck*, plavo *In Collection*, narandžasto *in other deck*, crveno *Not Owned*.
 - **Missing → Wishlist** dodaje sve što fali (koliko fali), **Missing list** daje listu za kopiranje (za Cardmarket Wants / TCGplayer Mass Entry), **Pull from collection** fizički prebacuje potrebne kopije iz foldera u spil.
 - Export spila: YDK, ydke link, tekst lista, Sorted CSV.
+- Sekcije Main / Extra / Side se skupljaju i šire tapom na naslov.
+
+## Wishlist i porudžbina
+
+- Tap na kartu u Wishlist-u: izaberi **set koji želiš** (ili Any print), količinu i napomenu (npr. „NM, engleski“).
+- Srce desno: jedan primerak uklanja odmah; kad ih ima više, pita **ukloni 1** ili **ukloni sve**. Srce na detalju karte nudi isto (+ „Add 1 more“ i izbor seta).
+- **Export**: „Share order list (with sets)“ šalje čitljivu listu (količina, ime, set kod, set, retkost, cena) u Poruke / WhatsApp / Mail; može i **CSV** ili samo imena (za Cardmarket Wants / TCGplayer Mass Entry).
+- Isti export postoji i u spilu: **Missing list → Export**.
+
+## Prodaja
+
+- Tap na kartu u kolekciji → **Sell…** → koliko prodaješ i po kojoj ceni. Karte izlaze iz kolekcije, a prodaja se čuva u **Sales history** (Collection → ⋯ ili Settings) sa ukupnim iznosom i profitom.
+- U Sales history: swipe ulevo → **Undo sale** (karte se vraćaju) ili Delete; export u CSV.
 
 ## Cene
 
@@ -53,7 +66,8 @@ Podaci su sa YGOPRODeck: Cardmarket cena je po karti (najniža preko svih printo
 - `Services/` – baza kartica (YGOPRODeck), pretraga i fuzzy matching, cene, slike (keš na disku, ograničeno na 10 zahteva/s), Sorted CSV, YDK/ydke/lista/link import, logika kolekcije i spilova.
 - `Scanner/` – kamera, Vision OCR, prepoznavanje jedne i više karata, Scanned lista.
 - `Views/` – Home, Collection (ALL/FOLDERS/DECKS), Search (+ napredni filteri), detalji karte, spilovi, Wishlist, Settings.
-- `Models/` – SwiftData modeli (CollectionItem, Folder, Deck, DeckEntry, WishlistItem).
+- `Models/` – SwiftData modeli (CollectionItem, Folder, Deck, DeckEntry, WishlistItem, SaleRecord).
+- `DuelVaultUITests/` – automatski test koji klikće kroz aplikaciju u simulatoru (izmišljena kolekcija u Sorted formatu, ne tvoji podaci).
 
 ## Preuzimanje .ipa (bez Mac-a)
 
@@ -66,3 +80,8 @@ Svaki push na GitHub automatski pokreće build (GitHub Actions, macOS runner) i 
 3. Na iPhone-u: Settings → General → VPN & Device Management → Trust, i uključi Developer Mode ako ga traži.
 
 Build se može pokrenuti i ručno: Actions → Build IPA → Run workflow.
+
+## Automatski test (simulator)
+
+Kad poruka commita sadrži `[uitest]` (ili ručno: Actions → Build IPA → Run workflow), GitHub pokreće aplikaciju u iOS simulatoru i prolazi kroz scenario: import kolekcije, sortiranje, folderi, pretraga, dodavanje karte, novi spil iz liste, šta fali, wishlist sa setovima, export porudžbine, prodaja, brisanje, promena izvora cena.
+Rezultat (screenshot svakog koraka + `steps.log` sa PASS/FAIL) je u **Releases → `uitest-<ime-grane>`** → `uitest-report.zip`.
