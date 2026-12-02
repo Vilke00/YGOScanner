@@ -110,6 +110,11 @@ final class DuelVaultUserFlowTests: XCTestCase {
                 check(element("search.Endymion Empire").waitForExistence(timeout: 8), "Searching a set code finds the card")
                 shot("search-set-code")
                 clear(field)
+                field.typeText("Zoroa the Magistus victorious Verethargna\n")
+                check(element("search.Zoroa, the Magistus Verethragna").waitForExistence(timeout: 8),
+                      "Search forgives typos and extra words (Verethargna → Verethragna)")
+                shot("search-typo")
+                clear(field)
                 field.typeText("Ash Blossom\n")
                 if tap(element("search.Ash Blossom & Joyous Spring"), "Ash Blossom result") {
                     shot("card-detail")

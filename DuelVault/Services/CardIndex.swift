@@ -17,6 +17,8 @@ final class CardIndex: @unchecked Sendable {
     private let byCodeKey: [String: [PrintRef]]
     private let nameBytes: [[UInt8]]
     private let nameKeys: [String]
+    /// Words of each name ("zoroa", "the", "magistus", …) for typo-tolerant search.
+    private let nameWords: [[[UInt8]]]
     let setPrefixes: [String: String]   // "BETB" -> "Beyond The Brave"
 
     static let empty = CardIndex(cards: [], sets: [])
@@ -30,6 +32,7 @@ final class CardIndex: @unchecked Sendable {
         var byCodeKey: [String: [PrintRef]] = [:]
         var nameBytes: [[UInt8]] = []
         var nameKeys: [String] = []
+        var nameWords: [[[UInt8]]] = []
         var prefixes: [String: String] = [:]
         nameBytes.reserveCapacity(cards.count)
         nameKeys.reserveCapacity(cards.count)
@@ -42,6 +45,7 @@ final class CardIndex: @unchecked Sendable {
             let wordKey = NameKey.words(card.name)
             if !wordKey.isEmpty, byWordKey[wordKey] == nil { byWordKey[wordKey] = i }
             nameKeys.append(key)
+            nameWords.append(Self.words(card.name).map { Array($0.utf8) })
             nameBytes.append(Array(key.utf8))
             for (p, print) in card.prints.enumerated() {
                 if let k = SetCode.key(print.setCode) {
@@ -62,6 +66,7 @@ final class CardIndex: @unchecked Sendable {
         self.byCodeKey = byCodeKey
         self.nameBytes = nameBytes
         self.nameKeys = nameKeys
+        self.nameWords = nameWords
         self.setPrefixes = prefixes
     }
 
@@ -216,6 +221,57 @@ final class CardIndex: @unchecked Sendable {
     }
 
     /// Edit distance with an early exit once the distance is guaranteed to exceed `limit`.
+    /// Lowercase ASCII words of a name, without diacritics.
+    static func words(_ text: String) -> [String] {
+        let folded = text.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: Locale(identifier: "en_US")).lowercased()
+        return folded.split { !($0.isASCII && ($0.isLetter || $0.isNumber)) }.map(String.init)
+    }
+
+    /// How well one typed word fits one word of a name: 0 = exact or prefix, 1–2 = typos, nil = no match.
+    private static func wordDistance(_ q: [UInt8], _ n: [UInt8]) -> Int? {
+        if n.count >= q.count, n.starts(with: q) { return 0 }
+        guard q.count >= 4 else { return nil }
+        let limit = q.count >= 7 ? 2 : 1
+        var best = levenshtein(q, n, limit: limit)
+        // Still typing: compare with the start of a longer word.
+        if n.count > q.count, let d = levenshtein(q, Array(n.prefix(q.count)), limit: limit) {
+            best = min(best ?? d, d)
+        }
+        return best
+    }
+
+    /// Cards whose name contains (almost) every typed word, in any order, with small typos.
+    /// One word may be wrong or missing when three or more are typed.
+    private func wordSearch(_ query: String, excluding seen: Set<Int>, filter: SearchFilter, limit: Int) -> [CardInfo] {
+        let filler: Set<String> = ["the", "of", "a", "an", "and"]
+        let typed = Self.words(query).filter { !filler.contains($0) }.map { Array($0.utf8) }
+        guard !typed.isEmpty, typed.joined().count >= 3 else { return [] }
+        let required = typed.count >= 3 ? typed.count - 1 : typed.count
+        var scored: [(index: Int, matched: Int, distance: Int)] = []
+        for i in 0..<nameWords.count where !seen.contains(i) {
+            let words = nameWords[i]
+            var matched = 0
+            var distance = 0
+            for (n, q) in typed.enumerated() {
+                var best: Int?
+                for w in words {
+                    if let d = Self.wordDistance(q, w) { best = min(best ?? d, d); if d == 0 { break } }
+                }
+                if let best { matched += 1; distance += best }
+                else if typed.count - (n + 1) + matched < required { break }
+            }
+            if matched >= required, matches(cards[i], filter: filter) {
+                scored.append((i, matched, distance))
+            }
+        }
+        scored.sort {
+            if $0.matched != $1.matched { return $0.matched > $1.matched }
+            if $0.distance != $1.distance { return $0.distance < $1.distance }
+            return cards[$0.index].name.count < cards[$1.index].name.count
+        }
+        return scored.prefix(limit).map { cards[$0.index] }
+    }
+
     static func levenshtein(_ a: [UInt8], _ b: [UInt8], limit: Int) -> Int? {
         if a.isEmpty { return b.count <= limit ? b.count : nil }
         if b.isEmpty { return a.count <= limit ? a.count : nil }
@@ -299,7 +355,14 @@ final class CardIndex: @unchecked Sendable {
         }
         prefixHits.sort { $0.name.count != $1.name.count ? $0.name.count < $1.name.count : $0.name < $1.name }
         if !qKey.isEmpty { otherHits.sort { $0.name < $1.name } }
-        return Array((codeHits + prefixHits + otherHits).prefix(limit))
+        var hits = codeHits + prefixHits + otherHits
+        // Words in another order, skipped words ("zoroa magistus") or typos ("verethargna").
+        if qKey.count >= 3, hits.count < limit {
+            let found = Set(hits.map { $0.id })
+            let skip = Set(cards.indices.filter { found.contains(cards[$0].id) })
+            hits += wordSearch(q, excluding: skip, filter: filter, limit: limit - hits.count)
+        }
+        return Array(hits.prefix(limit))
     }
 
     private func matches(_ card: CardInfo, filter: SearchFilter) -> Bool {
