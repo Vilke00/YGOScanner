@@ -54,3 +54,15 @@ Podaci su sa YGOPRODeck: Cardmarket cena je po karti (najniža preko svih printo
 - `Scanner/` – kamera, Vision OCR, prepoznavanje jedne i više karata, Scanned lista.
 - `Views/` – Home, Collection (ALL/FOLDERS/DECKS), Search (+ napredni filteri), detalji karte, spilovi, Wishlist, Settings.
 - `Models/` – SwiftData modeli (CollectionItem, Folder, Deck, DeckEntry, WishlistItem).
+
+## Preuzimanje .ipa (bez Mac-a)
+
+Svaki push na GitHub automatski pokreće build (GitHub Actions, macOS runner) i pravi **nepotpisan** `DuelVault.ipa`.
+
+1. Na GitHub-u otvori **Releases** → `build-<ime-grane>` → preuzmi `DuelVault.ipa`.
+   (Alternativa: **Actions** → poslednji run → Artifacts → `DuelVault-ipa`.)
+2. Instaliraj preko **Sideloadly** ili **AltStore** – oni potpisuju aplikaciju tvojim Apple ID-jem.
+   Sa besplatnim Apple ID-jem aplikacija važi 7 dana, posle toga je treba ponovo potpisati (AltStore to radi sam).
+3. Na iPhone-u: Settings → General → VPN & Device Management → Trust, i uključi Developer Mode ako ga traži.
+
+Build se može pokrenuti i ručno: Actions → Build IPA → Run workflow.
