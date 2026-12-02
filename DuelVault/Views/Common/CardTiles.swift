@@ -71,7 +71,8 @@ struct ListCoverCard: View {
                             Image(systemName: isDeck ? "rectangle.stack.fill" : "rectangle.portrait.fill")
                         }
                         .font(.caption)
-                        .foregroundStyle(Theme.secondaryText)
+                        .foregroundStyle(.white.opacity(0.85))
+                        .modifier(ReadableOnArt())
                     }
                     Spacer(minLength: 0)
                     Text("CURRENT")
@@ -83,8 +84,9 @@ struct ListCoverCard: View {
                         Spacer()
                         if let deltaText {
                             Text(deltaText)
-                                .font(.caption)
+                                .font(.caption.weight(.semibold))
                                 .foregroundStyle(deltaPositive ? Theme.green : Theme.red)
+                                .modifier(ReadableOnArt())
                         }
                     }
                 }
@@ -111,6 +113,16 @@ struct ListCoverCard: View {
         .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(Theme.stroke))
         .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+    }
+}
+
+/// Small dark pill so text stays readable on light card art.
+private struct ReadableOnArt: ViewModifier {
+    func body(content: Content) -> some View {
+        content
+            .padding(.horizontal, 7)
+            .padding(.vertical, 3)
+            .background(Capsule().fill(.black.opacity(0.6)))
     }
 }
 

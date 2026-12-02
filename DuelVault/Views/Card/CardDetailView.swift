@@ -152,7 +152,9 @@ struct CardDetailView: View {
                 .clipped()
                 .allowsHitTesting(false)
                 .blur(radius: 1.5)
-                .overlay(LinearGradient(colors: [.clear, Theme.background], startPoint: .center, endPoint: .bottom))
+                // Dark enough that the white name stays readable on light artwork.
+                .overlay(LinearGradient(colors: [.black.opacity(0.25), .black.opacity(0.65), Theme.background],
+                                        startPoint: .top, endPoint: .bottom))
             HStack(alignment: .bottom, spacing: 14) {
                 CardArt(cardId: card.id, kind: .full)
                     .frame(width: 110)
@@ -161,6 +163,7 @@ struct CardDetailView: View {
                     Text(card.name)
                         .font(.title3.bold())
                         .fixedSize(horizontal: false, vertical: true)
+                        .shadow(color: .black.opacity(0.8), radius: 3)
                     Text("[\(card.typeLine)]")
                         .font(.subheadline)
                         .foregroundStyle(.white.opacity(0.8))

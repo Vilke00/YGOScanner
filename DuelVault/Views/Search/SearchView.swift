@@ -33,7 +33,7 @@ struct SearchView: View {
                     } else {
                         let owned = OwnershipIndex(items: items)
                         HStack {
-                            Text("\(results.count)\(results.count >= 300 ? "+" : "") items")
+                            Text("\(results.count)\(results.count >= 300 ? "+" : "") \(results.count == 1 ? "item" : "items")")
                                 .font(.footnote)
                                 .foregroundStyle(Theme.secondaryText)
                             Spacer()

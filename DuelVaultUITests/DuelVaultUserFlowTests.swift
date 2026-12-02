@@ -140,7 +140,7 @@ final class DuelVaultUserFlowTests: XCTestCase {
                 let alertField = app.alerts.firstMatch.textFields.firstMatch
                 if alertField.waitForExistence(timeout: 5) {
                     alertField.typeText("Test Deck")
-                    app.alerts.firstMatch.buttons["Create"].tap()
+                    safeTap(app.alerts.firstMatch.buttons["Create"], "Create")
                 }
             }
             if tap(element("deck.Test Deck"), "Test Deck") {
@@ -150,7 +150,7 @@ final class DuelVaultUserFlowTests: XCTestCase {
                     editor.typeText("Main\n3 Ash Blossom & Joyous Spring\n2 Dark Magician\n1 Raigeki\n3 Pot of Desires\nExtra\n1 Accesscode Talker\n2 Knightmare Unicorn\nSide\n2 Infinite Impermanence\n")
                     shot("deck-import-text")
                     let done = app.toolbars.buttons["Done"].firstMatch
-                    if done.waitForExistence(timeout: 2) { done.tap() } else { check(false, "Keyboard has a Done button") }
+                    if done.waitForExistence(timeout: 2) { safeTap(done, "Done") } else { check(false, "Keyboard has a Done button") }
                     tap(element("deckimport.read"), "Read list")
                     shot("deck-import-preview")
                     tap(element("deckimport.create"), "Import into deck")
@@ -184,7 +184,7 @@ final class DuelVaultUserFlowTests: XCTestCase {
             shot("wishlist")
             if tap(element("wishlist.row.Pot of Desires"), "Pot of Desires row") {
                 if let print = firstElement(prefix: "print.", excluding: "print.any") {
-                    print.tap()
+                    safeTap(print, "first print")
                     let code = String(print.identifier.dropFirst("print.".count))
                     let note = element("wishlistItem.note")
                     if tap(note, "Note field") { note.typeText("Near Mint, English") }
@@ -322,34 +322,44 @@ final class DuelVaultUserFlowTests: XCTestCase {
             check(false, "Can't find \(what)")
             return false
         }
-        if !e.isHittable { _ = waitUntil(2) { e.isHittable } }
-        e.tap()
+        safeTap(e, what)
         return true
+    }
+
+    /// A plain `tap()` on a covered element throws and ends the whole test; tap its center instead and log it.
+    private func safeTap(_ e: XCUIElement, _ what: String) {
+        if !e.isHittable { _ = waitUntil(2) { e.isHittable } }
+        if e.isHittable {
+            e.tap()
+        } else {
+            note("note: \(what) is not hittable, tapping its center")
+            e.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        }
     }
 
     private func tapAny(_ label: String) {
         let e = app.buttons[label].firstMatch
         if e.waitForExistence(timeout: 6) {
-            e.tap()
+            safeTap(e, "button '\(label)'")
         } else {
             let t = app.staticTexts[label].firstMatch
-            if t.waitForExistence(timeout: 1) { t.tap() } else { check(false, "Can't find button '\(label)'") }
+            if t.waitForExistence(timeout: 1) { safeTap(t, "text '\(label)'") } else { check(false, "Can't find button '\(label)'") }
         }
     }
 
     private func tapSegment(_ label: String) {
         let e = app.segmentedControls.buttons[label].firstMatch
-        if e.waitForExistence(timeout: 5) { e.tap() } else { tapAny(label) }
+        if e.waitForExistence(timeout: 5) { safeTap(e, "segment \(label)") } else { tapAny(label) }
     }
 
     private func tapTab(_ name: String) {
         let tab = app.tabBars.buttons[name]
-        if tab.waitForExistence(timeout: 5) { tab.tap() } else { check(false, "Tab \(name) missing") }
+        if tab.waitForExistence(timeout: 5) { safeTap(tab, "tab \(name)") } else { check(false, "Tab \(name) missing") }
     }
 
     private func goBack() {
         let back = app.navigationBars.buttons.element(boundBy: 0)
-        if back.waitForExistence(timeout: 3) { back.tap() }
+        if back.waitForExistence(timeout: 3) { safeTap(back, "back") }
     }
 
     private func clear(_ field: XCUIElement) {
@@ -378,22 +388,31 @@ final class DuelVaultUserFlowTests: XCTestCase {
         return e
     }
 
-    private func waitForShareSheet() -> Bool {
-        waitUntil(8) {
-            self.app.otherElements["ActivityListView"].exists ||
-                self.app.buttons["Copy"].exists || self.app.cells["Copy"].exists ||
-                self.app.navigationBars["UIActivityContentView"].exists
-        }
+    private func shareSheetVisible() -> Bool {
+        app.otherElements["ActivityListView"].exists ||
+            app.navigationBars["UIActivityContentView"].exists ||
+            app.cells["Copy"].exists
     }
 
+    private func waitForShareSheet() -> Bool {
+        waitUntil(8) { self.shareSheetVisible() }
+    }
+
+    /// Closes the system share sheet without touching the app's own "Close" button underneath it.
     private func dismissShareSheet() {
-        if app.buttons["Close"].firstMatch.exists {
-            app.buttons["Close"].firstMatch.tap()
+        let ownClose = app.navigationBars["UIActivityContentView"].buttons["Close"]
+        if ownClose.exists && ownClose.isHittable {
+            ownClose.tap()
         } else {
-            let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.35))
-            start.press(forDuration: 0.1, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.98)))
+            // Tap the dimmed area above the half-height sheet.
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.22)).tap()
         }
-        _ = waitUntil(2) { false }
+        if !waitUntil(3, { !self.shareSheetVisible() }) {
+            let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+            start.press(forDuration: 0.1, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.99)))
+            _ = waitUntil(3) { !self.shareSheetVisible() }
+        }
+        check(!shareSheetVisible(), "Share sheet closes")
     }
 
     private func waitUntil(_ seconds: TimeInterval, _ condition: () -> Bool) -> Bool {

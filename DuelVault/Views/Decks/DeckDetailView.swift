@@ -155,6 +155,7 @@ struct DeckDetailView: View {
                         .accessibilityIdentifier("deck.missingList")
                 }
             }
+            .fixedSize(horizontal: false, vertical: true)
         }
         .padding()
         .cardSurface()
@@ -171,17 +172,25 @@ struct DeckDetailView: View {
     }
 
     private func actionButton(_ title: String, icon: String, action: @escaping () -> Void) -> some View {
+        // Icon above a two-line title, so the full text fits even on small phones.
         Button(action: action) {
-            Label(title, systemImage: icon)
-                .font(.caption.weight(.semibold))
-                .lineLimit(1)
-                .minimumScaleFactor(0.8)
-                .padding(.horizontal, 10)
-                .padding(.vertical, 8)
-                .frame(maxWidth: .infinity)
-                .background(Capsule().fill(Theme.surfaceHigh))
+            VStack(spacing: 4) {
+                Image(systemName: icon).font(.subheadline)
+                Text(title)
+                    .font(.caption.weight(.semibold))
+                    .multilineTextAlignment(.center)
+                    .lineLimit(2)
+                    .minimumScaleFactor(0.85)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .padding(.horizontal, 6)
+            .padding(.vertical, 8)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Theme.surfaceHigh))
+            .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
         }
         .buttonStyle(.plain)
+        .accessibilityLabel(title)
     }
 
     // MARK: Boards

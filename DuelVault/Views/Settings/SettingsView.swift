@@ -137,6 +137,13 @@ struct SortedImportView: View {
     @State private var summary: String?
     @State private var error: String?
     @State private var importing = false
+    @State private var replaceExisting = false
+    @State private var confirmReplace = false
+    @Query private var existingItems: [CollectionItem]
+    @Query private var existingDecks: [Deck]
+    @Query private var existingFolders: [Folder]
+
+    private var existingCount: Int { existingItems.reduce(0) { $0 + $1.quantity } }
 
     var body: some View {
         NavigationStack {
@@ -174,9 +181,25 @@ struct SortedImportView: View {
                             TextField("Folder name", text: $folderName)
                         }
                     }
+                    if existingCount > 0 {
+                        Section {
+                            Picker("You already have \(existingCount) cards", selection: $replaceExisting) {
+                                Text("Add to what I have").tag(false)
+                                Text("Replace my collection").tag(true)
+                            }
+                            .pickerStyle(.inline)
+                            .accessibilityIdentifier("sortedimport.replace")
+                        } header: {
+                            Text("You already have \(existingCount) cards")
+                        } footer: {
+                            Text(replaceExisting
+                                 ? "Deletes your current cards, folders and decks (\(existingFolders.count) folders, \(existingDecks.count) decks) and imports this file instead. Wishlist and sales history stay."
+                                 : "Importing the same file again adds its cards a second time. Pick “Replace my collection” to refresh from a newer Sorted export.")
+                        }
+                    }
                     Section {
                         Button {
-                            runImport()
+                            if replaceExisting && existingCount > 0 { confirmReplace = true } else { runImport() }
                         } label: {
                             HStack {
                                 Text("Import \(owned.reduce(0) { $0 + $1.quantity }) cards").bold()
@@ -197,6 +220,10 @@ struct SortedImportView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button(summary == nil ? "Cancel" : "Close") { dismiss() } }
+            }
+            .confirmationDialog("Replace your \(existingCount) cards, \(existingFolders.count) folders and \(existingDecks.count) decks with this file?",
+                                isPresented: $confirmReplace, titleVisibility: .visible) {
+                Button("Replace and import", role: .destructive) { runImport() }
             }
             .fileImporter(isPresented: $showPicker, allowedContentTypes: [.commaSeparatedText, .plainText, .text, .data],
                           allowsMultipleSelection: false) { result in
@@ -234,6 +261,12 @@ struct SortedImportView: View {
         default: target = .keepStructure
         }
         do {
+            if replaceExisting {
+                for i in existingItems { context.delete(i) }
+                for d in existingDecks { context.delete(d) }
+                for f in existingFolders { context.delete(f) }
+                try context.save()
+            }
             let result = try SortedCSV.importRows(rows, target: target, index: db.index, context: context)
             summary = result.text
             rows = []
