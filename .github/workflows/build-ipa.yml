@@ -72,3 +72,73 @@ jobs:
         with:
           name: build-log
           path: build.log
+
+  uitest:
+    # Runs the user-flow UI test in the iOS simulator when the commit message contains [uitest]
+    # (or when started by hand). Screenshots + step log are published as a release asset.
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[uitest]')
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Select Xcode
+        run: |
+          sudo xcode-select -s "$(ls -d /Applications/Xcode_16*.app | sort -V | tail -1)"
+          xcodebuild -version
+
+      - name: Pick simulator
+        run: |
+          UDID=$(xcrun simctl list devices available -j | python3 -c '
+          import json, sys
+          devs = json.load(sys.stdin)["devices"]
+          best = None
+          for runtime, items in devs.items():
+              if "iOS" not in runtime: continue
+              for d in items:
+                  if d["name"].startswith("iPhone") and "Pro" not in d["name"] and "Plus" not in d["name"]:
+                      key = (runtime, d["name"])
+                      if best is None or key > best[0]: best = (key, d["udid"])
+          print(best[1] if best else "")
+          ')
+          echo "Simulator: $UDID"
+          test -n "$UDID"
+          echo "SIM_UDID=$UDID" >> "$GITHUB_ENV"
+          xcrun simctl boot "$UDID" || true
+
+      - name: Run UI tests
+        id: tests
+        continue-on-error: true
+        run: |
+          set -o pipefail
+          mkdir -p uitest-out
+          TEST_RUNNER_SCREENSHOT_DIR="$PWD/uitest-out" xcodebuild test \
+            -project DuelVault.xcodeproj \
+            -scheme DuelVault \
+            -destination "id=$SIM_UDID" \
+            -resultBundlePath ui.xcresult \
+            CODE_SIGNING_ALLOWED=NO \
+            2>&1 | tee test.log | grep -E "error:|\[userflow\]|Test Case|TEST (SUCCEEDED|FAILED)|\*\* " || true
+          grep -q "TEST SUCCEEDED" test.log
+
+      - name: Publish report
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p uitest-out
+          grep -E "error:" test.log | sort -u > uitest-out/errors.txt || true
+          grep -E "\[userflow\]|Test Case|XCTAssert|failed|TEST (SUCCEEDED|FAILED)" test.log > uitest-out/summary.txt || true
+          tail -300 test.log > uitest-out/test-tail.log || true
+          (cd uitest-out && zip -qr ../uitest-report.zip .)
+          BRANCH="${GITHUB_REF_NAME//\//-}"
+          TAG="uitest-${BRANCH}"
+          gh release delete "$TAG" --yes --cleanup-tag -R "$GITHUB_REPOSITORY" || true
+          gh release create "$TAG" uitest-report.zip -R "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" --prerelease \
+            --title "UI test report ($GITHUB_REF_NAME) – ${GITHUB_SHA::7}" \
+            --notes "Result: ${{ steps.tests.outcome }}"
+
+      - name: Fail if tests failed
+        if: steps.tests.outcome != 'success'
+        run: exit 1

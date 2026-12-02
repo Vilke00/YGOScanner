@@ -32,6 +32,7 @@ struct HomeView: View {
                     Button { showSettings = true } label: {
                         Image(systemName: "gearshape.fill")
                     }
+                    .accessibilityIdentifier("home.settings")
                 }
                 ToolbarItem(placement: .principal) {
                     Text("DuelVault").font(.headline)
@@ -53,6 +54,7 @@ struct HomeView: View {
             HStack(spacing: 6) {
                 Image(systemName: "circle.hexagongrid.fill").foregroundStyle(Theme.gold)
                 Text("Yu-Gi-Oh! · \(totalCards) cards")
+                    .accessibilityIdentifier("home.count")
             }
             .font(.footnote.weight(.medium))
             .padding(.horizontal, 12)
@@ -70,6 +72,7 @@ struct HomeView: View {
 
             Text(hideValue ? "•••••" : Money.format(value, priceSource))
                 .font(.system(size: 44, weight: .bold, design: .rounded))
+                .accessibilityIdentifier("home.value")
             if paid > 0, !hideValue {
                 Text(Money.delta(current: value, paid: paid, priceSource) + " vs. paid")
                     .font(.footnote)

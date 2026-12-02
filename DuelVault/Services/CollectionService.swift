@@ -68,6 +68,10 @@ struct MissingCard: Identifiable {
     let cardId: Int
     let name: String
     let missing: Int
+    /// Print the deck list asked for (e.g. from a Sorted placeholder row), "" = any print.
+    var setCode: String = ""
+    var setName: String = ""
+    var rarity: String = ""
     var id: String { key }
 }
 
@@ -113,7 +117,11 @@ struct DeckAnalysis {
                 missingForKey += need
             }
             if missingForKey > 0, let first = entries.first {
-                missing.append(MissingCard(key: key, cardId: first.cardId, name: first.cardName, missing: missingForKey))
+                let preferred = entries.first(where: { !$0.preferredSetCode.isEmpty })
+                missing.append(MissingCard(key: key, cardId: first.cardId, name: first.cardName, missing: missingForKey,
+                                           setCode: preferred?.preferredSetCode ?? "",
+                                           setName: preferred?.preferredSetName ?? "",
+                                           rarity: preferred?.preferredRarity ?? ""))
             }
         }
         self.statuses = statuses
@@ -219,9 +227,15 @@ enum CollectionActions {
 
     @discardableResult
     static func addToWishlist(cardId: Int, name: String, quantity: Int, sourceDeck: String = "",
+                              setCode: String = "", setName: String = "", rarity: String = "",
                               mode: WishlistMode, existing: [WishlistItem], context: ModelContext) -> WishlistItem {
         let key = NameKey.make(name)
-        if let w = existing.first(where: { $0.nameKey == key }) {
+        if let w = existing.first(where: { $0.nameKey == key && !$0.isDeleted }) {
+            if w.setCode.isEmpty, !setCode.isEmpty {
+                w.setCode = setCode
+                w.setName = setName
+                w.rarity = rarity
+            }
             switch mode {
             case .atLeast: w.quantity = max(w.quantity, quantity)
             case .increment: w.quantity += quantity
@@ -233,6 +247,9 @@ enum CollectionActions {
             return w
         }
         let w = WishlistItem(cardId: cardId, cardName: name, quantity: quantity, sourceDeck: sourceDeck)
+        w.setCode = setCode
+        w.setName = setName
+        w.rarity = rarity
         context.insert(w)
         return w
     }
@@ -242,6 +259,7 @@ enum CollectionActions {
         var count = 0
         for m in analysis.missing {
             addToWishlist(cardId: m.cardId, name: m.name, quantity: m.missing, sourceDeck: deckName,
+                          setCode: m.setCode, setName: m.setName, rarity: m.rarity,
                           mode: .atLeast, existing: existing, context: context)
             count += m.missing
         }

@@ -85,13 +85,17 @@ struct SettingsView: View {
                     LabeledContent("Cards", value: "\(items.reduce(0) { $0 + $1.quantity })")
                     LabeledContent("Folders / decks", value: "\(folders.count) / \(decks.count)")
                     LabeledContent("Wishlist", value: "\(wishlist.count)")
+                    NavigationLink { SalesView() } label: { Label("Sales history", systemImage: "banknote") }
                     Button("Delete everything…", role: .destructive) { showWipe = true }
                 }
             }
             .navigationTitle("Settings")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") { dismiss() }
+                        .accessibilityIdentifier("settings.done")
+                }
             }
             .sheet(isPresented: $showImport) { SortedImportView() }
             .sheet(item: $shareFile) { ActivityView(items: [$0.url]) }
@@ -114,6 +118,7 @@ struct SettingsView: View {
         for d in decks { context.delete(d) }
         for f in folders { context.delete(f) }
         for w in wishlist { context.delete(w) }
+        try? context.delete(model: SaleRecord.self)
         try? context.save()
     }
 }

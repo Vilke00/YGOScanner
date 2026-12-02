@@ -262,10 +262,30 @@ final class CardIndex: @unchecked Sendable {
     func search(_ query: String, filter: SearchFilter = SearchFilter(), limit: Int = 300) -> [CardInfo] {
         let q = query.trimmingCharacters(in: .whitespaces).lowercased()
         let qKey = NameKey.make(q)
+
+        // Set code ("BLGG-EN043") or set prefix ("BLGG"): list those prints first.
+        var codeHits: [CardInfo] = []
+        var seen = Set<Int>()
+        let upper = q.uppercased()
+        if upper.contains("-") {
+            for ref in prints(forCode: upper) where seen.insert(ref.cardIndex).inserted {
+                if matches(cards[ref.cardIndex], filter: filter) { codeHits.append(cards[ref.cardIndex]) }
+            }
+        } else if upper.count >= 3, setPrefixes[upper] != nil {
+            for (i, card) in cards.enumerated() where card.prints.contains(where: { SetCode.prefix($0.setCode) == upper }) {
+                if matches(card, filter: filter), seen.insert(i).inserted { codeHits.append(card) }
+            }
+            codeHits.sort { a, b in
+                let ca = a.prints.first { SetCode.prefix($0.setCode) == upper }?.setCode ?? ""
+                let cb = b.prints.first { SetCode.prefix($0.setCode) == upper }?.setCode ?? ""
+                return ca < cb
+            }
+        }
+
         var prefixHits: [CardInfo] = []
         var otherHits: [CardInfo] = []
 
-        for (i, card) in cards.enumerated() {
+        for (i, card) in cards.enumerated() where !seen.contains(i) {
             if !matches(card, filter: filter) { continue }
             if qKey.isEmpty {
                 otherHits.append(card)
@@ -276,11 +296,10 @@ final class CardIndex: @unchecked Sendable {
             } else if filter.searchText, card.desc.lowercased().contains(q) {
                 otherHits.append(card)
             }
-            if prefixHits.count + otherHits.count >= limit * 3 { break }
         }
-        prefixHits.sort { $0.name.count < $1.name.count }
+        prefixHits.sort { $0.name.count != $1.name.count ? $0.name.count < $1.name.count : $0.name < $1.name }
         if !qKey.isEmpty { otherHits.sort { $0.name < $1.name } }
-        return Array((prefixHits + otherHits).prefix(limit))
+        return Array((codeHits + prefixHits + otherHits).prefix(limit))
     }
 
     private func matches(_ card: CardInfo, filter: SearchFilter) -> Bool {

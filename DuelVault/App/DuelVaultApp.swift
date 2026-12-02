@@ -5,13 +5,18 @@ import SwiftData
 struct DuelVaultApp: App {
     @State private var database = CardDatabase.shared
 
+    init() {
+        UITestSupport.prepareLaunch()
+    }
+
     var body: some Scene {
         WindowGroup {
             RootView()
                 .environment(database)
                 .preferredColorScheme(.dark)
         }
-        .modelContainer(for: [CollectionItem.self, Folder.self, Deck.self, DeckEntry.self, WishlistItem.self])
+        .modelContainer(for: [CollectionItem.self, Folder.self, Deck.self, DeckEntry.self, WishlistItem.self, SaleRecord.self],
+                        inMemory: UITestSupport.isActive)
     }
 }
 
@@ -53,6 +58,7 @@ struct RootView: View {
         let wishlist = (try? context.fetch(FetchDescriptor<WishlistItem>())) ?? []
         CollectionActions.relink(items: items, entries: entries, wishlist: wishlist, index: db.index)
         try? context.save()
+        UITestSupport.seedIfNeeded(index: db.index, context: context)
     }
 }
 

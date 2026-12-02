@@ -51,6 +51,7 @@ struct SearchView: View {
                                     }
                                 }
                                 .buttonStyle(.plain)
+                                .accessibilityIdentifier("search.\(card.name)")
                             }
                         }
                     }

@@ -65,6 +65,7 @@ struct PillPicker<T: Hashable & Identifiable>: View {
                         )
                 }
                 .buttonStyle(.plain)
+                .accessibilityIdentifier("segment.\(title(option))")
             }
         }
         .padding(4)

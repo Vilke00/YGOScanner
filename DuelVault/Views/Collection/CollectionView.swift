@@ -90,6 +90,7 @@ struct CollectionView: View {
     @State private var showDeleteConfirm = false
     @State private var editingItem: CollectionItem?
     @State private var shareFile: ExportFile?
+    @State private var showSales = false
 
     var body: some View {
         NavigationStack {
@@ -104,6 +105,7 @@ struct CollectionView: View {
             .safeAreaInset(edge: .bottom) {
                 if selecting { selectionBar }
             }
+            .navigationDestination(isPresented: $showSales) { SalesView() }
             .sheet(isPresented: $showDisplay) { DisplayOptionsSheet() }
             .sheet(isPresented: $showImportSorted) { SortedImportView() }
             .sheet(isPresented: $showDeckImport) { DeckImportView() }
@@ -140,13 +142,12 @@ struct CollectionView: View {
 
     private var header: some View {
         HStack {
-            Menu {
-                Button { showDisplay = true } label: { Label("Display", systemImage: "slider.horizontal.3") }
-            } label: {
+            Button { showDisplay = true } label: {
                 Image(systemName: "line.3.horizontal")
                     .frame(width: 40, height: 40)
                     .background(Circle().fill(Theme.surface))
             }
+            .accessibilityIdentifier("collection.display")
             Spacer()
             PillPicker(options: CollectionSegment.allCases, selection: $segment) { $0.rawValue }
             Spacer()
@@ -160,6 +161,7 @@ struct CollectionView: View {
                     Button { exportSorted() } label: { Label("Sorted (CSV)", systemImage: "s.circle") }
                     Button { copyList() } label: { Label("Copy list to clipboard", systemImage: "doc.on.doc") }
                 } label: { Label("Export", systemImage: "square.and.arrow.up") }
+                Button { showSales = true } label: { Label("Sales history", systemImage: "banknote") }
                 Divider()
                 Button { newName = ""; showNewFolder = true } label: { Label("New folder", systemImage: "folder.badge.plus") }
                 Button { newName = ""; showNewDeck = true } label: { Label("New deck", systemImage: "rectangle.stack.badge.plus") }
@@ -168,6 +170,7 @@ struct CollectionView: View {
                     .frame(width: 40, height: 40)
                     .background(Circle().fill(Theme.surface))
             }
+            .accessibilityIdentifier("collection.menu")
         }
         .foregroundStyle(.white)
         .padding(.horizontal)
@@ -181,6 +184,7 @@ struct CollectionView: View {
                 TextField(segment == .all ? "Search all" : "Search", text: $searchText)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
+                    .accessibilityIdentifier("collection.search")
                 if !searchText.isEmpty {
                     Button { searchText = "" } label: {
                         Image(systemName: "xmark.circle.fill").foregroundStyle(Theme.secondaryText)
@@ -237,6 +241,7 @@ struct CollectionView: View {
                     Text("\(list.reduce(0) { $0 + $1.quantity }) cards · \(Money.format(Pricing.value(of: list, index: db.index, source: priceSource), priceSource))")
                         .font(.footnote)
                         .foregroundStyle(Theme.secondaryText)
+                        .accessibilityIdentifier("collection.summary")
                     Spacer()
                 }
                 .padding(.horizontal)
@@ -263,6 +268,7 @@ struct CollectionView: View {
                                       deltaPositive: value >= paid)
                     }
                     .buttonStyle(.plain)
+                    .accessibilityIdentifier("folder.\(folder.name)")
                 }
                 Button { newName = ""; showNewFolder = true } label: {
                     Label("New folder", systemImage: "folder.badge.plus")
@@ -271,6 +277,7 @@ struct CollectionView: View {
                         .cardSurface()
                 }
                 .buttonStyle(.plain)
+                .accessibilityIdentifier("folders.new")
             }
             .padding(.horizontal)
             .padding(.bottom, 20)
@@ -291,6 +298,7 @@ struct CollectionView: View {
                                       isDeck: true)
                     }
                     .buttonStyle(.plain)
+                    .accessibilityIdentifier("deck.\(deck.name)")
                 }
                 HStack(spacing: 12) {
                     Button { newName = ""; showNewDeck = true } label: {
@@ -299,6 +307,7 @@ struct CollectionView: View {
                             .padding()
                             .cardSurface()
                     }
+                    .accessibilityIdentifier("decks.new")
                     Button { showDeckImport = true } label: {
                         Label("Import deck", systemImage: "square.and.arrow.down")
                             .frame(maxWidth: .infinity)
@@ -412,6 +421,7 @@ struct ItemCollectionGrid: View {
                         }
                     }
                     .buttonStyle(.plain)
+                    .accessibilityIdentifier("item.\(item.cardName)")
                 }
             }
         case .list:
@@ -431,6 +441,7 @@ struct ItemCollectionGrid: View {
                         .padding(.horizontal, 6)
                     }
                     .buttonStyle(.plain)
+                    .accessibilityIdentifier("item.\(item.cardName)")
                     Divider().overlay(Theme.stroke)
                 }
             }
@@ -497,6 +508,7 @@ struct DisplayOptionsSheet: View {
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button { dismiss() } label: { Image(systemName: "checkmark") }
+                        .accessibilityIdentifier("display.done")
                 }
             }
         }

@@ -117,6 +117,7 @@ struct DeckDetailView: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("\(a.totalCovered)/\(a.totalNeeded) owned")
                         .font(.title2.bold())
+                        .accessibilityIdentifier("deck.owned")
                     Text("Main \(deck.count(in: .main)) · Extra \(deck.count(in: .extra)) · Side \(deck.count(in: .side))")
                         .font(.caption)
                         .foregroundStyle(Theme.secondaryText)
@@ -142,6 +143,7 @@ struct DeckDetailView: View {
             HStack(spacing: 10) {
                 if a.totalCovered - a.coveredFromDeck > 0 {
                     actionButton("Pull from collection", icon: "arrow.down.to.line") { showPull = true }
+                        .accessibilityIdentifier("deck.pull")
                 }
                 if a.missingCount > 0 {
                     actionButton("Missing → Wishlist", icon: "heart") {
@@ -150,6 +152,7 @@ struct DeckDetailView: View {
                         show("\(n) cards on your wishlist")
                     }
                     actionButton("Missing list", icon: "list.bullet") { showMissing = true }
+                        .accessibilityIdentifier("deck.missingList")
                 }
             }
         }
@@ -212,6 +215,7 @@ struct DeckDetailView: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .accessibilityIdentifier("board.\(board.rawValue)")
             .padding(.horizontal)
             if !isCollapsed {
                 boardGrid(entries, analysis: analysis)
@@ -226,6 +230,7 @@ struct DeckDetailView: View {
                     DeckEntryTile(entry: entry, status: analysis.statuses[entry.uid] ?? EntryStatus())
                 }
                 .buttonStyle(.plain)
+                .accessibilityIdentifier("entry.\(entry.cardName)")
             }
         }
         .padding(.horizontal, 10)
@@ -272,6 +277,7 @@ struct DeckDetailView: View {
         } label: {
             Image(systemName: "ellipsis.circle")
         }
+        .accessibilityIdentifier("deck.menu")
     }
 
     private var safeName: String {
@@ -393,7 +399,9 @@ struct DeckEntrySheet: View {
                     if missing > 0 {
                         Button {
                             CollectionActions.addToWishlist(cardId: entry.cardId, name: entry.cardName, quantity: missing,
-                                                            sourceDeck: deck.name, mode: .atLeast, existing: wishlist, context: context)
+                                                            sourceDeck: deck.name, setCode: entry.preferredSetCode,
+                                                            setName: entry.preferredSetName, rarity: entry.preferredRarity,
+                                                            mode: .atLeast, existing: wishlist, context: context)
                             try? context.save()
                             dismiss()
                         } label: { Label("Add \(missing) to wishlist", systemImage: "heart") }
@@ -468,11 +476,16 @@ struct MissingCardsSheet: View {
     let analysis: DeckAnalysis
 
     @Environment(CardDatabase.self) private var db
+    @Environment(\.modelContext) private var context
     @Environment(\.dismiss) private var dismiss
     @AppStorage(PriceSource.storageKey) private var priceSource: PriceSource = .cardmarket
-    @State private var copied = false
+    @Query private var wishlist: [WishlistItem]
+    @State private var shareText: ShareText?
+    @State private var shareFile: ExportFile?
+    @State private var toast: String?
 
     var body: some View {
+        let lines = OrderExport.lines(from: analysis.missing, deckName: deck.name, index: db.index, source: priceSource)
         NavigationStack {
             List {
                 if analysis.missing.isEmpty {
@@ -480,26 +493,51 @@ struct MissingCardsSheet: View {
                 }
                 ForEach(analysis.missing) { m in
                     let card = db.index.card(id: m.cardId) ?? db.index.card(named: m.name)
-                    let price = Pricing.price(card: card, setCode: "", rarity: "", source: priceSource)
+                    let price = Pricing.price(card: card, setCode: m.setCode, rarity: m.rarity, source: priceSource)
                     CardRow(cardId: card?.id ?? m.cardId, name: m.name,
-                            subtitle: "Each " + Money.format(price, priceSource),
+                            subtitle: (m.setCode.isEmpty ? "Any print" : m.setCode) + " · each " + Money.format(price, priceSource),
                             quantity: m.missing,
                             trailing: Money.format((price ?? 0) * Double(m.missing), priceSource))
                 }
             }
             .listStyle(.plain)
+            .overlay(alignment: .bottom) { ToastView(text: toast) }
             .navigationTitle("Missing (\(analysis.missingCount))")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Close") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button(copied ? "Copied" : "Copy list") {
-                        UIPasteboard.general.string = DeckExporter.missingList(analysis)
-                        copied = true
-                    }
+                    Menu {
+                        Button {
+                            shareText = ShareText(text: OrderExport.text(lines, title: "Missing for \(deck.name)", source: priceSource))
+                        } label: { Label("Share order list", systemImage: "paperplane") }
+                        Button {
+                            shareFile = ExportFile.write(OrderExport.csv(lines, source: priceSource), name: "\(deck.name) missing.csv")
+                        } label: { Label("Export CSV", systemImage: "tablecells") }
+                        Button {
+                            UIPasteboard.general.string = OrderExport.namesOnly(lines)
+                            show("Names copied")
+                        } label: { Label("Copy names only", systemImage: "doc.on.doc") }
+                        Button {
+                            let n = CollectionActions.addMissingToWishlist(analysis, deckName: deck.name, existing: wishlist, context: context)
+                            try? context.save()
+                            show("\(n) cards on your wishlist")
+                        } label: { Label("Add all to wishlist", systemImage: "heart") }
+                    } label: { Label("Export", systemImage: "square.and.arrow.up") }
                     .disabled(analysis.missing.isEmpty)
+                    .accessibilityIdentifier("missing.export")
                 }
             }
+            .sheet(item: $shareText) { ActivityView(items: [$0.text]) }
+            .sheet(item: $shareFile) { ActivityView(items: [$0.url]) }
+        }
+    }
+
+    private func show(_ text: String) {
+        withAnimation { toast = text }
+        Task {
+            try? await Task.sleep(nanoseconds: 1_600_000_000)
+            withAnimation { toast = nil }
         }
     }
 }

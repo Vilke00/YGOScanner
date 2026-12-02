@@ -169,6 +169,7 @@ final class WishlistItem {
     var cardName: String = ""
     var quantity: Int = 1
     var setCode: String = ""
+    var setName: String = ""
     var rarity: String = ""
     var note: String = ""
     var sourceDeck: String = ""
@@ -184,6 +185,53 @@ final class WishlistItem {
     }
 
     var nameKey: String { NameKey.make(cardName) }
+}
+
+/// A card (or several copies) you sold. Kept as history after the stack leaves the collection.
+@Model
+final class SaleRecord {
+    var uid: UUID = UUID()
+    var cardId: Int = 0
+    var cardName: String = ""
+    var setCode: String = ""
+    var setName: String = ""
+    var rarity: String = ""
+    var condition: String = CardCondition.nearMint.rawValue
+    var printing: String = Printing.firstEdition.rawValue
+    var language: String = "en"
+    var quantity: Int = 1
+    /// Price per card you sold it for.
+    var pricePerCard: Double = 0
+    /// What you paid per card, if known.
+    var paidPerCard: Double? = nil
+    /// "€" or "$", the price source currency when the sale was recorded.
+    var currency: String = "€"
+    var buyer: String = ""
+    var date: Date = Date()
+    /// Folder / deck the cards came from.
+    var fromLocation: String = ""
+
+    init(item: CollectionItem, quantity: Int, pricePerCard: Double, currency: String, buyer: String, date: Date) {
+        self.uid = UUID()
+        self.cardId = item.cardId
+        self.cardName = item.cardName
+        self.setCode = item.setCode
+        self.setName = item.setName
+        self.rarity = item.rarity
+        self.condition = item.condition
+        self.printing = item.printing
+        self.language = item.language
+        self.quantity = quantity
+        self.pricePerCard = pricePerCard
+        self.paidPerCard = item.pricePaid
+        self.currency = currency
+        self.buyer = buyer
+        self.date = date
+        self.fromLocation = item.locationName
+    }
+
+    var total: Double { pricePerCard * Double(quantity) }
+    var profit: Double? { paidPerCard.map { (pricePerCard - $0) * Double(quantity) } }
 }
 
 /// Card names are unique in the TCG, so a normalized name is the "any print" identity of a card.

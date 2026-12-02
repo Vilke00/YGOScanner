@@ -25,6 +25,7 @@ struct DeckImportView: View {
     @State private var replaceExisting = true
     @State private var addMissingToWishlist = true
     @State private var pullIntoDeck = false
+    @FocusState private var editorFocused: Bool
 
     var body: some View {
         NavigationStack {
@@ -61,6 +62,8 @@ struct DeckImportView: View {
             }
             Section {
                 TextEditor(text: $text)
+                    .focused($editorFocused)
+                    .accessibilityIdentifier("deckimport.text")
                     .frame(minHeight: 160)
                     .font(.system(.footnote, design: .monospaced))
                     .autocorrectionDisabled()
@@ -70,7 +73,8 @@ struct DeckImportView: View {
                         if let s = UIPasteboard.general.string { text = s }
                     } label: { Label("Paste", systemImage: "doc.on.clipboard") }
                     Spacer()
-                    Button("Read list") { parseText() }
+                    Button("Read list") { editorFocused = false; parseText() }
+                        .accessibilityIdentifier("deckimport.read")
                         .disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !db.isReady)
                         .bold()
                 }
@@ -101,6 +105,13 @@ struct DeckImportView: View {
             }
             if let error {
                 Section { Text(error).foregroundStyle(Theme.red) }
+            }
+        }
+        .scrollDismissesKeyboard(.interactively)
+        .toolbar {
+            ToolbarItemGroup(placement: .keyboard) {
+                Spacer()
+                Button("Done") { editorFocused = false }
             }
         }
     }
@@ -182,6 +193,7 @@ struct DeckImportView: View {
             }
             .padding()
             .disabled(targetDeck == nil && name.trimmingCharacters(in: .whitespaces).isEmpty)
+            .accessibilityIdentifier("deckimport.create")
         }
     }
 

@@ -24,6 +24,8 @@ struct CardDetailView: View {
     @State private var showAddToDeck = false
     @State private var editingItem: CollectionItem?
     @State private var toast: String?
+    @State private var showWishlistOptions = false
+    @State private var editingWish: WishlistItem?
 
     struct AddRequest: Identifiable {
         let id = UUID()
@@ -78,23 +80,21 @@ struct CardDetailView: View {
         .toolbar {
             ToolbarItemGroup(placement: .topBarTrailing) {
                 Button { addPrint = AddRequest(setCode: "") } label: { Image(systemName: "plus") }
+                    .accessibilityIdentifier("card.add")
                 Button {
-                    let key = NameKey.make(card.name)
-                    let onList = wishlist.filter { $0.nameKey == key }
-                    if onList.isEmpty {
+                    if wishEntries(card).isEmpty {
                         CollectionActions.addToWishlist(cardId: card.id, name: card.name, quantity: 1, mode: .increment,
                                                         existing: wishlist, context: context)
                         try? context.save()
                         show("Added to wishlist")
                     } else {
-                        for w in onList { context.delete(w) }
-                        try? context.save()
-                        show("Removed from wishlist")
+                        showWishlistOptions = true
                     }
                 } label: {
-                    Image(systemName: wishlist.contains(where: { $0.nameKey == NameKey.make(card.name) }) ? "heart.fill" : "heart")
-                        .foregroundStyle(wishlist.contains(where: { $0.nameKey == NameKey.make(card.name) }) ? Theme.red : Color.white)
+                    Image(systemName: wishEntries(card).isEmpty ? "heart" : "heart.fill")
+                        .foregroundStyle(wishEntries(card).isEmpty ? Color.white : Theme.red)
                 }
+                .accessibilityIdentifier("card.wishlist")
                 Menu {
                     Button { showAddToDeck = true } label: { Label("Add to deck…", systemImage: "rectangle.stack.badge.plus") }
                     Button { UIPasteboard.general.string = card.name; show("Name copied") } label: { Label("Copy name", systemImage: "doc.on.doc") }
@@ -106,6 +106,42 @@ struct CardDetailView: View {
         }
         .sheet(isPresented: $showAddToDeck) { AddToDeckSheet(card: card) }
         .sheet(item: $editingItem) { ItemEditorSheet(item: $0) }
+        .sheet(item: $editingWish) { WishlistItemSheet(item: $0) }
+        .confirmationDialog(wishlistTitle(card), isPresented: $showWishlistOptions, titleVisibility: .visible) {
+            let entries = wishEntries(card)
+            let total = entries.reduce(0) { $0 + $1.quantity }
+            Button("Add 1 more") {
+                CollectionActions.addToWishlist(cardId: card.id, name: card.name, quantity: 1, mode: .increment,
+                                                existing: wishlist, context: context)
+                try? context.save()
+                show("\(total + 1) on your wishlist")
+            }
+            if total > 1, let last = entries.last {
+                Button("Remove 1 copy (\(total - 1) left)") {
+                    if last.quantity > 1 { last.quantity -= 1 } else { context.delete(last) }
+                    try? context.save()
+                    show("\(total - 1) left on your wishlist")
+                }
+            }
+            if let first = entries.first {
+                Button("Choose set / edit…") { editingWish = first }
+            }
+            Button(total > 1 ? "Remove all \(total) from wishlist" : "Remove from wishlist", role: .destructive) {
+                for w in entries { context.delete(w) }
+                try? context.save()
+                show("Removed from wishlist")
+            }
+        }
+    }
+
+    private func wishEntries(_ card: CardInfo) -> [WishlistItem] {
+        let key = NameKey.make(card.name)
+        return wishlist.filter { $0.nameKey == key }
+    }
+
+    private func wishlistTitle(_ card: CardInfo) -> String {
+        let total = wishEntries(card).reduce(0) { $0 + $1.quantity }
+        return "\(card.name): \(total) on your wishlist"
     }
 
     private func header(_ card: CardInfo) -> some View {
@@ -368,6 +404,7 @@ struct AddToCollectionSheet: View {
                     .foregroundStyle(.black)
             }
             .padding()
+            .accessibilityIdentifier("addsheet.save")
         }
         .sheet(isPresented: $showDestination) {
             DestinationPickerSheet(title: "Add to…") { f, d in

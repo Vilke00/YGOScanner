@@ -70,6 +70,7 @@ struct FolderDetailView: View {
                     Divider()
                     Button(role: .destructive) { showDelete = true } label: { Label("Delete folder", systemImage: "trash") }
                 } label: { Image(systemName: "ellipsis.circle") }
+                .accessibilityIdentifier("folder.menu")
             }
         }
         .safeAreaInset(edge: .bottom) {
@@ -154,6 +155,8 @@ struct ItemEditorSheet: View {
     @Environment(\.dismiss) private var dismiss
     @AppStorage(PriceSource.storageKey) private var priceSource: PriceSource = .cardmarket
     @State private var showMove = false
+    @State private var showSell = false
+    @State private var soldOut = false
     @State private var paidText = ""
 
     private var card: CardInfo? { Pricing.cardFor(item: item, index: db.index) }
@@ -183,6 +186,7 @@ struct ItemEditorSheet: View {
                 }
                 Section("Copies") {
                     Stepper("Quantity: \(item.quantity)", value: $item.quantity, in: 1...999)
+                        .accessibilityIdentifier("item.quantity")
                 }
                 if let card {
                     Section("Print") {
@@ -219,16 +223,11 @@ struct ItemEditorSheet: View {
                 }
                 Section {
                     Button { showMove = true } label: { Label("Move to…", systemImage: "folder") }
-                    Button(role: .destructive) {
-                        let target = item
-                        let ctx = context
-                        dismiss()
-                        Task { @MainActor in
-                            try? await Task.sleep(nanoseconds: 400_000_000)
-                            ctx.delete(target)
-                            try? ctx.save()
-                        }
-                    } label: { Label("Delete", systemImage: "trash") }
+                        .accessibilityIdentifier("item.move")
+                    Button { showSell = true } label: { Label("Sell…", systemImage: "banknote") }
+                        .accessibilityIdentifier("item.sell")
+                    Button(role: .destructive) { deleteItem() } label: { Label("Delete", systemImage: "trash") }
+                        .accessibilityIdentifier("item.delete")
                 }
             }
             .navigationTitle("Edit")
@@ -237,6 +236,7 @@ struct ItemEditorSheet: View {
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Done") { try? context.save(); dismiss() }
+                        .accessibilityIdentifier("item.done")
                 }
             }
             .onAppear {
@@ -248,6 +248,34 @@ struct ItemEditorSheet: View {
                     try? context.save()
                 }
             }
+            .sheet(isPresented: $showSell, onDismiss: {
+                // Selling every copy removes the stack; close this editor first.
+                if soldOut { deleteItem() }
+            }) {
+                SellSheet(item: item) { quantity, price, buyer, date in
+                    let sale = SaleRecord(item: item, quantity: quantity, pricePerCard: price,
+                                          currency: priceSource.currencySymbol, buyer: buyer, date: date)
+                    context.insert(sale)
+                    if quantity >= item.quantity {
+                        soldOut = true
+                    } else {
+                        item.quantity -= quantity
+                    }
+                    try? context.save()
+                }
+            }
+        }
+    }
+
+    /// Pops the sheet first so nothing renders a deleted model.
+    private func deleteItem() {
+        let target = item
+        let ctx = context
+        dismiss()
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 400_000_000)
+            ctx.delete(target)
+            try? ctx.save()
         }
     }
 }
@@ -267,12 +295,14 @@ struct PrintPicker: View {
                        price: Pricing.price(card: card, setCode: "", rarity: "", source: priceSource)) {
                     setCode = ""; rarity = ""; setName = ""
                 }
+                .accessibilityIdentifier("print.any")
                 ForEach(Array(card.prints.enumerated()), id: \.offset) { _, p in
                     option(selected: SetCode.key(setCode) == SetCode.key(p.setCode) && (rarity.isEmpty || rarity == p.rarity),
                            title: p.setCode, subtitle: "\(p.rarity)\n\(p.setName)",
                            price: Pricing.price(card: card, setCode: p.setCode, rarity: p.rarity, source: priceSource)) {
                         setCode = p.setCode; rarity = p.rarity; setName = p.setName
                     }
+                    .accessibilityIdentifier("print.\(p.setCode)")
                 }
             }
             .padding(.vertical, 4)
