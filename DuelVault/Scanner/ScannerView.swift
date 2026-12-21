@@ -62,6 +62,9 @@ private struct ScannerContent: View {
 
             VStack(spacing: 0) {
                 topBar
+                if let name = model.readingCode, model.mode == .single {
+                    readingCodeHint(name)
+                }
                 Spacer()
                 HStack(alignment: .bottom) {
                     lastFoundView
@@ -119,7 +122,7 @@ private struct ScannerContent: View {
         .alert("Scanner tips", isPresented: $showTips) {
             Button("OK", role: .cancel) {}
         } message: {
-            Text("• Single: hold one card inside the frame. With Bulk on, each new card is added automatically; take the card away before showing the next copy.\n• Multi: lay out up to 16 cards (e.g. 3×3) or photograph a binder page, then tap the shutter. Pick the grid that matches for best results.\n• The set code (e.g. BETB-EN009) gives the exact print. If only the name is readable the card is saved as Any print.\n• Avoid glare on foils; tilt the card slightly.")
+            Text("• Single: hold one card inside the frame. With Bulk on, each new card is added automatically; take the card away before showing the next copy.\n• Multi: lay out up to 16 cards (e.g. 3×3) or photograph a binder page, then tap the shutter. Pick the grid that matches for best results.\n• The set code (e.g. BETB-EN009, under the picture) gives the exact print. Hold the card flat and still for a second while “Reading set code…” shows; with “Photo for set code” on, one sharp photo is taken if the video isn't clear enough. If the code can't be read the card is saved as Any print.\n• “1st Edition” / “Limited Edition” printed on the card is picked up too.\n• Avoid glare on foils; tilt the card slightly.")
         }
     }
 
@@ -203,6 +206,7 @@ private struct ScannerContent: View {
                     Label(camera.torchOn ? "Flashlight off" : "Flashlight on", systemImage: "flashlight.on.fill")
                 }
                 Toggle("Vibration", isOn: $model.hapticsOn)
+                Toggle("Photo for set code", isOn: $model.stillCheckOn)
             } label: {
                 Image(systemName: "ellipsis")
                     .frame(width: 42, height: 42)
@@ -212,6 +216,21 @@ private struct ScannerContent: View {
         .foregroundStyle(.white)
         .padding(.horizontal, 14)
         .padding(.top, 6)
+    }
+
+    private func readingCodeHint(_ name: String) -> some View {
+        HStack(spacing: 8) {
+            ProgressView().tint(.white).controlSize(.small)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(name).font(.caption.weight(.semibold)).lineLimit(1)
+                Text("Reading set code… hold the card still").font(.caption2).foregroundStyle(.white.opacity(0.8))
+            }
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 7)
+        .background(Capsule().fill(.ultraThinMaterial))
+        .padding(.top, 8)
+        .accessibilityIdentifier("scanner.readingCode")
     }
 
     private func zoomLabel(_ z: Double) -> String {

@@ -148,6 +148,20 @@ enum CardLanguage: String, CaseIterable, Identifiable {
         }
     }
 
+    /// Letters this language uses inside set codes ("BETB-DE009").
+    var setCodeLanguage: String {
+        switch self {
+        case .en: return "EN"
+        case .de: return "DE"
+        case .fr: return "FR"
+        case .it: return "IT"
+        case .es: return "SP"
+        case .pt: return "PT"
+        case .ja: return "JP"
+        case .ko: return "KR"
+        }
+    }
+
     /// Language code embedded in a set code, e.g. "BETB-DE009" -> .de
     static func fromSetCodeLanguage(_ code: String) -> CardLanguage? {
         switch code.uppercased() {

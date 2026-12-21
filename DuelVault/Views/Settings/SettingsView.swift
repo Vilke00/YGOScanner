@@ -29,10 +29,30 @@ struct SettingsView: View {
                         ForEach(PriceSource.allCases) { Text("\($0.label) (\($0.currencySymbol))").tag($0) }
                     }
                     .pickerStyle(.segmented)
+                    if priceSource == .cardmarket {
+                        LabeledContent("Cardmarket prices") {
+                            if db.cardmarketLoading {
+                                ProgressView()
+                            } else {
+                                Text(db.cardmarketDate.map { $0.formatted(date: .abbreviated, time: .shortened) } ?? "Not loaded")
+                            }
+                        }
+                        Button {
+                            Task { await db.refreshCardmarket(force: true) }
+                        } label: {
+                            Label("Update Cardmarket prices", systemImage: "arrow.clockwise")
+                        }
+                        .disabled(db.cardmarketLoading || !db.isReady)
+                        if let error = db.cardmarketError {
+                            Text(error).font(.caption).foregroundStyle(Theme.red)
+                        }
+                    }
                 } header: {
                     Text("Prices")
                 } footer: {
-                    Text("Cardmarket prices are in EUR and are per card (any print). TCGplayer prices are in USD and per print when the set code is known. Both come from YGOPRODeck and update daily.")
+                    Text(priceSource == .cardmarket
+                         ? "Cardmarket (EUR): the Price Trend of the exact print (set code and rarity), from Cardmarket's public price guide, updated daily (about 18 MB, on Wi‑Fi). Any print shows the cheapest print. Edition and language don't change the price."
+                         : "TCGplayer (USD): market price per print when the set code is known, from YGOPRODeck (updated daily).")
                 }
 
                 Section("Scanner defaults") {
@@ -101,6 +121,9 @@ struct SettingsView: View {
             }
             .navigationTitle("Settings")
             .navigationBarTitleDisplayMode(.inline)
+            .onChange(of: priceSource) { _, source in
+                if source == .cardmarket { Task { await db.refreshCardmarket() } }
+            }
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Done") { dismiss() }

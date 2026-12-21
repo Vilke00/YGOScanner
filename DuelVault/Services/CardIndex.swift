@@ -20,11 +20,30 @@ final class CardIndex: @unchecked Sendable {
     /// Words of each name ("zoroa", "the", "magistus", …) for typo-tolerant search.
     private let nameWords: [[[UInt8]]]
     let setPrefixes: [String: String]   // "BETB" -> "Beyond The Brave"
+    /// Cardmarket trend prices per print, when downloaded.
+    let cardmarket: CardmarketGuide?
 
     static let empty = CardIndex(cards: [], sets: [])
 
-    init(cards: [CardInfo], sets: [CardSetInfo]) {
+    /// Same index with other Cardmarket prices (the lookup tables are shared, not rebuilt).
+    init(copying other: CardIndex, cardmarket: CardmarketGuide?) {
+        cards = other.cards
+        sets = other.sets
+        builtAt = other.builtAt
+        byId = other.byId
+        byNameKey = other.byNameKey
+        byWordKey = other.byWordKey
+        byCodeKey = other.byCodeKey
+        nameBytes = other.nameBytes
+        nameKeys = other.nameKeys
+        nameWords = other.nameWords
+        setPrefixes = other.setPrefixes
+        self.cardmarket = cardmarket
+    }
+
+    init(cards: [CardInfo], sets: [CardSetInfo], cardmarket: CardmarketGuide? = nil) {
         self.cards = cards
+        self.cardmarket = cardmarket
         self.builtAt = Date()
         var byId: [Int: Int] = [:]
         var byNameKey: [String: Int] = [:]

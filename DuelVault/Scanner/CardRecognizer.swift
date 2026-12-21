@@ -7,6 +7,12 @@ import CoreImage.CIFilterBuiltins
 // MARK: - Results
 
 struct ScanCandidate: Identifiable {
+    /// How sure the print (set code) is: read exactly, or only close to one of the card's own codes.
+    enum PrintEvidence: Int, Comparable {
+        case none = 0, weak, strong
+        static func < (a: PrintEvidence, b: PrintEvidence) -> Bool { a.rawValue < b.rawValue }
+    }
+
     enum Method: String {
         case setCode = "Set code"
         case passcode = "Passcode"
@@ -28,6 +34,9 @@ struct ScanCandidate: Identifiable {
     var quantity: Int = 1
     var thumbnail: UIImage?
     var scannedAt = Date()
+    var printEvidence: PrintEvidence = .none
+    /// "1st Edition" / "Limited" when that text was read on the card; nil = use the scanner default.
+    var printing: String?
 
     var isRecognized: Bool { cardId > 0 }
     var isAnyPrint: Bool { setCode.isEmpty }
@@ -85,10 +94,14 @@ enum OCR {
 
     /// `minimumTextHeight` is a fraction of the image height. Vision's default (1/32) would skip the
     /// small set code / passcode print, so card crops use ~1.2%.
-    static func recognize(_ image: CGImage, orientation: CGImagePropertyOrientation = .up, minimumTextHeight: Float = 0.012) -> [OCRLine] {
+    /// `customWords` (with language correction on) nudges the reader toward the given strings, e.g. the
+    /// set codes the identified card actually has.
+    static func recognize(_ image: CGImage, orientation: CGImagePropertyOrientation = .up, minimumTextHeight: Float = 0.012,
+                          customWords: [String] = []) -> [OCRLine] {
         let request = VNRecognizeTextRequest()
         request.recognitionLevel = .accurate
-        request.usesLanguageCorrection = false
+        request.usesLanguageCorrection = !customWords.isEmpty
+        if !customWords.isEmpty { request.customWords = customWords }
         request.recognitionLanguages = ["en-US"]
         request.minimumTextHeight = minimumTextHeight
         let handler = VNImageRequestHandler(cgImage: image, orientation: orientation, options: [:])
@@ -156,7 +169,7 @@ final class CardRecognizer: @unchecked Sendable {
             mostLines = max(mostLines, lines.count)
             if lines.isEmpty { continue }
             if var c = identify(lines: lines) {
-                if c.isAnyPrint { refinePrint(&c, image: image, orientation: o) }
+                if c.printEvidence < .strong { refinePrint(&c, image: image, orientation: o) }
                 return (c, lines.count)
             }
         }
@@ -261,14 +274,16 @@ final class CardRecognizer: @unchecked Sendable {
         }
 
         let card = index.cards[cardIndex]
+        var evidence: ScanCandidate.PrintEvidence = prints.isEmpty ? .none : (method == .setCode ? .strong : .weak)
         if prints.isEmpty, let found = Self.fuzzyPrint(of: card, in: lines) {
             prints = found.prints
+            evidence = found.distance == 0 ? .strong : .weak
             if codeLanguage == nil { codeLanguage = SetCode.languagePart(found.code) }
         }
         if prints.isEmpty, let lock = lockedSetPrefix {
             let inSet = card.prints.filter { SetCode.prefix($0.setCode) == lock }
             let codes = Set(inSet.compactMap { SetCode.key($0.setCode) })
-            if codes.count == 1 { prints = inSet }
+            if codes.count == 1 { prints = inSet; evidence = .strong }   // the user said which set
         }
         let rarityOptions = Array(NSOrderedSet(array: prints.map { $0.rarity }).compactMap { $0 as? String })
         let language = codeLanguage.flatMap { CardLanguage.fromSetCodeLanguage($0)?.rawValue } ?? defaultLanguage
@@ -282,38 +297,153 @@ final class CardRecognizer: @unchecked Sendable {
             rarityOptions: rarityOptions,
             language: language,
             confidence: confidence,
-            method: method
+            method: method,
+            printEvidence: prints.isEmpty ? .none : evidence,
+            printing: Self.edition(in: lines)
         )
     }
 
     // MARK: Print (set code) refinement
 
-    /// Where the set code sits on a card, as fractions of the card's height:
-    /// under the artwork (most cards) and bottom left (Pendulum monsters).
-    private static let codeBands: [ClosedRange<CGFloat>] = [0.64...0.80, 0.84...0.95]
+    /// Where the set code sits on a card, as fractions of the card's height, when the card's outline
+    /// was found: just under the artwork (most cards, right side; Link monsters a bit further left)
+    /// and at the bottom (Pendulum monsters).
+    private static let straightBands: [ClosedRange<CGFloat>] = [0.695...0.775, 0.86...0.995]
+    /// Same, when the card only roughly fills the crop.
+    private static let looseBands: [ClosedRange<CGFloat>] = [0.64...0.80, 0.84...0.97]
 
     /// Reads the set code again from zoomed-in strips of the card. The code is tiny, so OCR on the
     /// whole card often misses it even when the name is read perfectly.
-    func refinePrint(_ c: inout ScanCandidate, image: CGImage, orientation: CGImagePropertyOrientation) {
+    ///
+    /// The card's outline is found first and straightened, so the strip is cut where the code really is;
+    /// each strip is read plainly and then with the card's own codes as hints. `thorough` (a still photo)
+    /// also tries a contrast-boosted strip.
+    func refinePrint(_ c: inout ScanCandidate, image: CGImage, orientation: CGImagePropertyOrientation, thorough: Bool = false) {
         guard c.isRecognized, let card = index.card(id: c.cardId) ?? index.card(named: c.cardName),
               card.prints.count > 0 else { return }
-        let upright = CIImage(cgImage: image).oriented(orientation)
-        let extent = upright.extent
-        for band in Self.codeBands {
-            // CIImage origin is bottom-left.
-            let rect = CGRect(x: extent.minX, y: extent.minY + extent.height * (1 - band.upperBound),
-                              width: extent.width, height: extent.height * (band.upperBound - band.lowerBound))
-            let strip = upright.cropped(to: rect).transformed(by: CGAffineTransform(translationX: -rect.minX, y: -rect.minY))
-            let scale = min(3.0, 2400.0 / max(rect.width, 1))
-            let zoomed = scale > 1.05 ? strip.applyingFilter("CILanczosScaleTransform", parameters: ["inputScale": scale, "inputAspectRatio": 1.0]) : strip
-            guard let cg = OCR.ciContext.createCGImage(zoomed, from: zoomed.extent) else { continue }
-            let lines = OCR.recognize(cg, minimumTextHeight: 0.05)
-            if lines.isEmpty { continue }
-            if let found = Self.exactPrint(of: card, in: lines, index: index) ?? Self.fuzzyPrint(of: card, in: lines) {
-                Self.apply(found.prints, code: found.code, to: &c, defaultLanguage: defaultLanguage)
-                return
+        var upright = CIImage(cgImage: image).oriented(orientation)
+        upright = upright.transformed(by: CGAffineTransform(translationX: -upright.extent.minX, y: -upright.extent.minY))
+        let hints = Self.codeHints(for: card, language: c.language)
+
+        var attempts: [(image: CIImage, bands: [ClosedRange<CGFloat>])] = []
+        if let straight = Self.straightenedCard(upright) { attempts.append((straight, Self.straightBands)) }
+        if attempts.isEmpty || thorough { attempts.append((upright, Self.looseBands)) }
+
+        var weak: (code: String, prints: [CardPrint])?
+        for attempt in attempts {
+            for band in attempt.bands {
+                for variant in 0..<(thorough ? 3 : 2) {
+                    guard let cg = Self.strip(of: attempt.image, band: band, enhanced: variant == 2) else { continue }
+                    let lines = OCR.recognize(cg, minimumTextHeight: 0.05, customWords: variant == 1 ? hints : [])
+                    if lines.isEmpty { break }   // nothing readable here: skip the other passes
+                    if c.printing == nil { c.printing = Self.edition(in: lines) }
+                    if let found = Self.exactPrint(of: card, in: lines, index: index) {
+                        Self.apply(found.prints, code: found.code, to: &c, defaultLanguage: defaultLanguage)
+                        c.printEvidence = .strong
+                        return
+                    }
+                    if let found = Self.fuzzyPrint(of: card, in: lines) {
+                        if found.distance == 0 {
+                            Self.apply(found.prints, code: found.code, to: &c, defaultLanguage: defaultLanguage)
+                            c.printEvidence = .strong
+                            return
+                        }
+                        if weak == nil { weak = (found.code, found.prints) }
+                    }
+                }
             }
         }
+        if let weak {
+            Self.apply(weak.prints, code: weak.code, to: &c, defaultLanguage: defaultLanguage)
+            c.printEvidence = .weak
+        }
+    }
+
+    /// The card's own set codes in the reading language (and English), as OCR hints.
+    static func codeHints(for card: CardInfo, language: String) -> [String] {
+        let lang = CardLanguage(rawValue: language)?.setCodeLanguage ?? "EN"
+        var out: [String] = []
+        for p in card.prints {
+            let code = p.setCode.uppercased()
+            if !out.contains(code) { out.append(code) }
+            if lang != "EN", SetCode.languagePart(code) == "EN" {
+                let swapped = code.replacingOccurrences(of: "-EN", with: "-" + lang)
+                if !out.contains(swapped) { out.append(swapped) }
+            }
+        }
+        return Array(out.prefix(60))
+    }
+
+    /// Finds the card's outline and returns it straightened (perspective corrected, portrait).
+    static func straightenedCard(_ upright: CIImage) -> CIImage? {
+        let request = VNDetectRectanglesRequest()
+        request.minimumAspectRatio = 0.58     // card is 59 × 86 mm (0.686)
+        request.maximumAspectRatio = 0.80
+        request.minimumSize = 0.4
+        request.maximumObservations = 4
+        request.minimumConfidence = 0.5
+        request.quadratureTolerance = 25
+        let handler = VNImageRequestHandler(ciImage: upright, options: [:])
+        guard (try? handler.perform([request])) != nil else { return nil }
+        func area(_ o: VNRectangleObservation) -> CGFloat { o.boundingBox.width * o.boundingBox.height }
+        guard let obs = (request.results ?? []).max(by: { area($0) < area($1) }), area(obs) > 0.2 else { return nil }
+        let w = upright.extent.width, h = upright.extent.height
+        // Vision and Core Image both use a bottom-left origin.
+        func p(_ v: CGPoint) -> CIVector { CIVector(x: v.x * w, y: v.y * h) }
+        let corrected = upright.applyingFilter("CIPerspectiveCorrection", parameters: [
+            "inputTopLeft": p(obs.topLeft), "inputTopRight": p(obs.topRight),
+            "inputBottomLeft": p(obs.bottomLeft), "inputBottomRight": p(obs.bottomRight)
+        ])
+        let e = corrected.extent
+        guard e.width > 80, e.height > e.width * 1.2, e.height < e.width * 1.75 else { return nil }
+        return corrected.transformed(by: CGAffineTransform(translationX: -e.minX, y: -e.minY))
+    }
+
+    /// One horizontal strip of the card (fractions of its height from the top), enlarged so the set
+    /// code is roughly 36 px tall.
+    private static func strip(of card: CIImage, band: ClosedRange<CGFloat>, enhanced: Bool) -> CGImage? {
+        let e = card.extent
+        let rect = CGRect(x: e.minX, y: e.minY + e.height * (1 - band.upperBound),
+                          width: e.width, height: e.height * (band.upperBound - band.lowerBound))
+        var strip = card.cropped(to: rect).transformed(by: CGAffineTransform(translationX: -rect.minX, y: -rect.minY))
+        let textHeight = e.height * 0.02
+        let scale = max(1, min(4.0, 36 / max(textHeight, 1), 3000 / max(rect.width, 1)))
+        if scale > 1.05 {
+            strip = strip.applyingFilter("CILanczosScaleTransform", parameters: ["inputScale": scale, "inputAspectRatio": 1.0])
+        }
+        if enhanced {
+            strip = strip
+                .applyingFilter("CIColorControls", parameters: ["inputSaturation": 0, "inputContrast": 1.6, "inputBrightness": 0.02])
+                .applyingFilter("CISharpenLuminance", parameters: ["inputSharpness": 0.7])
+        }
+        return OCR.ciContext.createCGImage(strip, from: strip.extent)
+    }
+
+    /// "1st Edition" / "Limited Edition" printed on the card. Unlimited prints have no text, so nil
+    /// means "not read", not "Unlimited".
+    static func edition(in lines: [OCRLine]) -> String? {
+        for line in lines {
+            for cand in line.candidates {
+                let t = cand.lowercased().filter { $0.isLetter || $0.isNumber }
+                guard t.count >= 8, t.count <= 26 else { continue }
+                if fuzzyContains(t, "1stedition") || fuzzyContains(t, "istedition") { return Printing.firstEdition.rawValue }
+                if fuzzyContains(t, "limitededition") { return Printing.limited.rawValue }
+            }
+        }
+        return nil
+    }
+
+    private static func fuzzyContains(_ text: String, _ word: String) -> Bool {
+        if text.contains(word) { return true }
+        let t = Array(text.utf8), w = Array(word.utf8)
+        guard t.count >= w.count - 1 else { return false }
+        let limit = w.count >= 12 ? 2 : 1
+        for start in 0...max(0, t.count - w.count + 1) {
+            for len in [w.count - 1, w.count, w.count + 1] where start + len <= t.count && len > 0 {
+                if CardIndex.levenshtein(Array(t[start..<start + len]), w, limit: limit) != nil { return true }
+            }
+        }
+        return false
     }
 
     /// A set code read exactly (or through the OCR confusion table) that belongs to this card.
@@ -334,7 +464,7 @@ final class CardRecognizer: @unchecked Sendable {
 
     /// The card is already known (by name or passcode): compare everything that looks like a set code
     /// with this card's own prints only, so a half-read "MP22-EN25T" still finds MP22-EN257.
-    static func fuzzyPrint(of card: CardInfo, in lines: [OCRLine]) -> (code: String, prints: [CardPrint])? {
+    static func fuzzyPrint(of card: CardInfo, in lines: [OCRLine]) -> (code: String, prints: [CardPrint], distance: Int)? {
         var keys: [String: [CardPrint]] = [:]
         for p in card.prints { if let k = SetCode.key(p.setCode) { keys[k, default: []].append(p) } }
         guard !keys.isEmpty else { return nil }
@@ -358,7 +488,7 @@ final class CardRecognizer: @unchecked Sendable {
             }
         }
         guard let best, !tie, let prints = keys[best.key] else { return nil }
-        return (best.code, prints)
+        return (best.code, prints, best.distance)
     }
 
     /// Words that could be a set code: "MP22-EN257", "MP22 EN257", "MP22-EN25T".
@@ -570,7 +700,8 @@ final class CardRecognizer: @unchecked Sendable {
                 let lang = SetCode.languagePart(code).flatMap { CardLanguage.fromSetCodeLanguage($0)?.rawValue } ?? defaultLanguage
                 return ScanCandidate(cardId: card.id, cardName: card.name, setCode: prints.first?.setCode ?? "",
                                      setName: prints.first?.setName ?? "", rarity: rarities.count == 1 ? rarities[0] : "",
-                                     rarityOptions: rarities, language: lang, confidence: 0.85, method: .setCode)
+                                     rarityOptions: rarities, language: lang, confidence: 0.85, method: .setCode,
+                                     printEvidence: .strong)
             }
         }
         return nil

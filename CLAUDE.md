@@ -166,9 +166,16 @@ DuelVault/
 
 ### Cene
 
-- Izvor podataka je YGOPRODeck. `card_prices[0].cardmarket_price` je u €, po karti (najniža preko svih printova). `tcgplayer_price` je u $. `card_sets[].set_price` je u $, po printu.
+- **Cardmarket (€) = Price Trend po printu** iz Cardmarket-ovog javnog cenovnika (`Services/CardmarketPrices.swift`):
+  - `downloads.s3.cardmarket.com/productCatalog/priceGuide/price_guide_3.json` (~18 MB, dnevno; `trend`, `avg7`, `avg30`, `low` po `idProduct`) i `.../productList/products_singles_3.json` (~15 MB, keš 7 dana u Caches; `idProduct`, `name`, `idExpansion`, bez set koda i retkosti).
+  - Ekspanzije se mapiraju na YGOPRODeck setove po preklapanju imena karata (Jaccard ≥ 0.5, ili ≥ 0.2 kad su jedno drugom najbolji par); ~661/1035 setova, ~44k printova.
+  - Više retkosti iste karte u istom setu: proizvodi se sortiraju po „steady“ ceni (medijana trend/avg7/avg30), printovi po YGOPRODeck `set_price` ili po rangu retkosti, pa se uparuju redom.
+  - Prikazuje se `trend` (fallback avg30/avg7/avg/low). Any print = najjeftiniji print (steady). Ključ: `namekey|SetCode.key|rarity` (jezik nebitan).
+  - `CardmarketGuide` se čuva u Application Support (`cardmarket-guide-v1.json`) i kači na `CardIndex.cardmarket` (`CardIndex(copying:cardmarket:)`); `SharedCardIndex.current` služi `Pricing.price(card:…)` pozivima bez indeksa.
+  - Osvežava se samo dok je izvor Cardmarket (`CardDatabase.refreshCardmarket`), na ≥ 20 h; mobilni podaci samo ako su cene starije od 3 dana. U UI test modu se ne skida.
+  - Dok se ne učita: YGOPRODeck `cardmarket_price` (to je najniža cena najjeftinijeg printa, ne trend).
+- **TCGplayer ($):** `card_sets[].set_price` po printu (YGOPRODeck), inače `tcgplayer_price`.
 - Izbor se čuva u `@AppStorage("priceSource")`: `cardmarket` / `tcgplayer`.
-- Cardmarket ne daje cenu po printu iz ovog izvora. To je poznato ograničenje i rečeno je korisniku.
 
 ### YGOPRODeck API (proverena dokumentacija)
 
@@ -206,6 +213,9 @@ DuelVault/
   - Svaki region ide na OCR + identify paralelno (`concurrentPerform`, probaju se rotacije up/down).
   - OCR cele slike dopunjava neprepoznate regione. U Auto modu pronalazi i karte van regiona (svaki set kod = jedna karta; ime bez obližnjeg koda iste karte = Any print).
   - Regioni sa < 3 linije teksta se preskaču (prazni džepovi). Region sa tekstom koji nije prepoznat ide u Scanned kao „Not recognized“ sa sličicom.
+- **Čitanje printa (`refinePrint`):** `VNDetectRectanglesRequest` nađe ivice karte (aspect 0.58–0.80) → `CIPerspectiveCorrection`; isečci 0.695–0.775 (ispod slike) i 0.86–0.995 (Pendulum) visine karte, uvećani da kod bude ~36 px; OCR bez korekcije, pa sa `customWords` = kodovi te karte (i u jeziku skenera); `thorough` (foto) i pojačan kontrast. `PrintEvidence`: strong = tačan kod, weak = blizu jednog od kodova karte.
+- **Live glasanje (`ScannerModel`):** print se prihvata kad je jedan tačan kod ili isti približan kod u 2 frejma; inače čeka do 2 s (UI „Reading set code…“), posle 0.4 s jednom snimi foto u punoj rezoluciji (`capturePhoto(fast:)`, meni „Photo for set code“, `scanStillCheck`). Kasniji tačan kod ispravlja već dodatu kartu (`upgradeLastPrint`).
+- **Edicija:** „1st Edition“ / „Limited Edition“ tekst na karti → `ScanCandidate.printing` (inače podrazumevano iz podešavanja).
 - **Scanned → Add to…** daje kolekciju, folder (postojeći ili novi) ili spil. Koriste se podrazumevana podešavanja skenera (`scanCondition`, `scanPrinting`, `scanLanguage`), a price paid = trenutna cena.
 
 ### Import spila (DeckParser)
@@ -258,7 +268,8 @@ DuelVault/
 - [ ] Wishlist se ne briše automatski kad se karta skenira. Postoji dugme „Remove N cards you now own“ i „Got it“ (swipe).
 - [ ] Lokalizacija UI-ja na srpski (ponuđeno korisniku).
 - [x] Price paid ima valutu (`CollectionItem.paidCurrency`, prazno = €). Profit (`Pricing.profitBase`) i prodaja porede samo cene u istoj valuti kao izabrani izvor.
-- [ ] Opciono: Cardmarket cena po printu iz drugog izvora (YGOPRODeck je nema).
+- [x] Cardmarket Price Trend po printu (Cardmarket javni cenovnik); promena retkosti menja cenu.
+- [ ] Proveriti na uređaju: Cardmarket preuzimanje (~33 MB prvi put), mapiranje cena za korisnikove setove, foto za set kod (zvuk okidača), prepoznavanje ivica karte.
 
 ---
 

@@ -171,7 +171,8 @@ struct CardDetailView: View {
                         Text(stats).font(.caption).foregroundStyle(Theme.secondaryText)
                     }
                     HStack(spacing: 10) {
-                        priceChip("Cardmarket", Money.format(card.cardmarketPrice, .cardmarket))
+                        priceChip(db.index.cardmarket == nil ? "Cardmarket" : "Cardmarket from",
+                                  Money.format(Pricing.price(card: card, setCode: "", rarity: "", source: .cardmarket, index: db.index), .cardmarket))
                         priceChip("TCGplayer", Money.format(card.tcgplayerPrice, .tcgplayer))
                     }
                     .padding(.top, 4)
@@ -221,12 +222,12 @@ struct CardDetailView: View {
 
     private func prints(_ card: CardInfo) -> some View {
         VStack(spacing: 10) {
-            if priceSource == .cardmarket {
-                Text("Cardmarket prices on YGOPRODeck are per card (all prints). Switch to TCGplayer in Settings for per-print prices.")
-                    .font(.caption)
-                    .foregroundStyle(Theme.secondaryText)
-                    .padding(.horizontal)
-            }
+            Text(db.index.cardmarket == nil
+                 ? "Cardmarket prices are still loading; until then CM shows the card's lowest price."
+                 : "CM = Cardmarket Price Trend of that print. TCG = TCGplayer market price.")
+                .font(.caption)
+                .foregroundStyle(Theme.secondaryText)
+                .padding(.horizontal)
             ForEach(Array(card.prints.enumerated()), id: \.offset) { _, p in
                 HStack(spacing: 12) {
                     CardArt(cardId: card.id).frame(width: 40)
@@ -234,8 +235,8 @@ struct CardDetailView: View {
                         Text(p.setName).font(.subheadline.weight(.semibold)).lineLimit(1)
                         Text("\(p.setCode) · \(p.rarity)").font(.caption).foregroundStyle(Theme.secondaryText)
                         HStack(spacing: 12) {
+                            Text("CM " + Money.format(Pricing.price(card: card, setCode: p.setCode, rarity: p.rarity, source: .cardmarket, index: db.index), .cardmarket))
                             Text("TCG " + Money.format(p.price, .tcgplayer))
-                            Text("CM " + Money.format(card.cardmarketPrice, .cardmarket))
                         }
                         .font(.caption.monospacedDigit())
                     }

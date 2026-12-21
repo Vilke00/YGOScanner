@@ -152,8 +152,8 @@ final class CameraController: NSObject, ObservableObject, @unchecked Sendable {
         }
     }
 
-    /// Full resolution still for multi-card scans.
-    func capturePhoto() async -> UIImage? {
+    /// Full resolution still (multi-card scans; `fast` for the single-card set code check).
+    func capturePhoto(fast: Bool = false) async -> UIImage? {
         await withCheckedContinuation { (cont: CheckedContinuation<UIImage?, Never>) in
             sessionQueue.async {
                 guard self.session.isRunning, self.photoContinuation == nil else {
@@ -163,7 +163,7 @@ final class CameraController: NSObject, ObservableObject, @unchecked Sendable {
                 self.photoContinuation = cont
                 let settings = AVCapturePhotoSettings()
                 settings.maxPhotoDimensions = self.photoOutput.maxPhotoDimensions
-                settings.photoQualityPrioritization = .balanced
+                settings.photoQualityPrioritization = fast ? .speed : .balanced
                 if let device = self.device, device.hasFlash { settings.flashMode = .off }
                 self.photoOutput.capturePhoto(with: settings, delegate: self)
             }

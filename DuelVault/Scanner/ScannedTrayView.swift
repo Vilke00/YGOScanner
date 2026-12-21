@@ -202,6 +202,9 @@ struct ScannedTrayView: View {
                                 Text(c.rarity).font(.caption).foregroundStyle(Theme.secondaryText).lineLimit(1)
                             }
                         }
+                        if let printing = c.printing {
+                            Text(Printing.short(for: printing)).font(.caption.weight(.semibold))
+                        }
                         Text(CardLanguage.flag(for: c.language)).font(.caption)
                     }
                     Text("via \(c.method.rawValue.lowercased())")
@@ -225,7 +228,7 @@ struct ScannedTrayView: View {
         for c in toAdd {
             let draft = ItemDraft(
                 cardId: c.cardId, cardName: c.cardName, setCode: c.setCode, setName: c.setName, rarity: c.rarity,
-                condition: scanCondition, printing: scanPrinting, language: c.language, quantity: c.quantity,
+                condition: scanCondition, printing: c.printing ?? scanPrinting, language: c.language, quantity: c.quantity,
                 pricePaid: price(c), dateBought: Date(), paidCurrency: priceSource.currencySymbol
             )
             let item = CollectionActions.add(draft, folder: folder, deck: deck, existing: current, context: context)
@@ -354,6 +357,11 @@ struct CandidateEditorSheet: View {
                         value: Binding(get: { model.scanned[safe: i]?.quantity ?? 1 },
                                        set: { if model.scanned.indices.contains(i) { model.scanned[i].quantity = $0 } }),
                         in: 1...99)
+                Picker("Edition", selection: Binding(get: { model.scanned[safe: i]?.printing ?? "" },
+                                                     set: { if model.scanned.indices.contains(i) { model.scanned[i].printing = $0.isEmpty ? nil : $0 } })) {
+                    Text("Scanner default").tag("")
+                    ForEach(Printing.allCases) { Text($0.rawValue).tag($0.rawValue) }
+                }
                 Picker("Language", selection: Binding(get: { model.scanned[safe: i]?.language ?? "en" },
                                                       set: { if model.scanned.indices.contains(i) { model.scanned[i].language = $0 } })) {
                     ForEach(CardLanguage.allCases) { Text("\($0.flag) \($0.label)").tag($0.rawValue) }

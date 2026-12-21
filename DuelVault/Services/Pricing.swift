@@ -1,12 +1,18 @@
 import Foundation
 
-/// Price lookups. Cardmarket (EUR) prices from YGOPRODeck are per card (cheapest/trend across prints);
-/// TCGplayer (USD) prices are per print when the set code is known, otherwise per card.
+/// Price lookups.
+/// - Cardmarket (EUR): Cardmarket's Price Trend for the exact print (set code + rarity) from Cardmarket's
+///   price guide; Any print = the cheapest print. Before that is downloaded: YGOPRODeck's per-card price.
+/// - TCGplayer (USD): per print when the set code is known, otherwise per card (YGOPRODeck).
 enum Pricing {
-    static func price(card: CardInfo?, setCode: String, rarity: String, source: PriceSource) -> Double? {
+    static func price(card: CardInfo?, setCode: String, rarity: String, source: PriceSource, index: CardIndex? = nil) -> Double? {
         guard let card else { return nil }
         switch source {
         case .cardmarket:
+            if let guide = (index ?? SharedCardIndex.current).cardmarket {
+                let key = NameKey.make(card.name)
+                if let p = guide.price(nameKey: key, setCode: setCode, rarity: rarity) ?? guide.byCard[key] { return p }
+            }
             return card.cardmarketPrice ?? card.tcgplayerPrice
         case .tcgplayer:
             if !setCode.isEmpty {
@@ -19,7 +25,7 @@ enum Pricing {
     }
 
     static func price(for item: CollectionItem, index: CardIndex, source: PriceSource) -> Double? {
-        price(card: cardFor(item: item, index: index), setCode: item.setCode, rarity: item.rarity, source: source)
+        price(card: cardFor(item: item, index: index), setCode: item.setCode, rarity: item.rarity, source: source, index: index)
     }
 
     static func cardFor(item: CollectionItem, index: CardIndex) -> CardInfo? {
