@@ -9,7 +9,7 @@ import CoreImage.CIFilterBuiltins
 struct ScanCandidate: Identifiable {
     /// How sure the print (set code) is: read exactly, or only close to one of the card's own codes.
     enum PrintEvidence: Int, Comparable {
-        case none = 0, weak, strong
+        case unread = 0, weak, strong
         static func < (a: PrintEvidence, b: PrintEvidence) -> Bool { a.rawValue < b.rawValue }
     }
 
@@ -34,7 +34,7 @@ struct ScanCandidate: Identifiable {
     var quantity: Int = 1
     var thumbnail: UIImage?
     var scannedAt = Date()
-    var printEvidence: PrintEvidence = .none
+    var printEvidence: PrintEvidence = .unread
     /// "1st Edition" / "Limited" when that text was read on the card; nil = use the scanner default.
     var printing: String?
 
@@ -274,7 +274,7 @@ final class CardRecognizer: @unchecked Sendable {
         }
 
         let card = index.cards[cardIndex]
-        var evidence: ScanCandidate.PrintEvidence = prints.isEmpty ? .none : (method == .setCode ? .strong : .weak)
+        var evidence: ScanCandidate.PrintEvidence = prints.isEmpty ? .unread : .strong   // a code read exactly
         if prints.isEmpty, let found = Self.fuzzyPrint(of: card, in: lines) {
             prints = found.prints
             evidence = found.distance == 0 ? .strong : .weak
@@ -298,7 +298,7 @@ final class CardRecognizer: @unchecked Sendable {
             language: language,
             confidence: confidence,
             method: method,
-            printEvidence: prints.isEmpty ? .none : evidence,
+            printEvidence: prints.isEmpty ? .unread : evidence,
             printing: Self.edition(in: lines)
         )
     }

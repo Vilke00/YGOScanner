@@ -208,7 +208,7 @@ final class ScannerModel: ObservableObject {
             votes = [:]
             votesFor = c.cardName
         }
-        guard c.isRecognized, !c.isAnyPrint, c.printEvidence > .none else { return }
+        guard c.isRecognized, !c.isAnyPrint, c.printEvidence > .unread else { return }
         let key = c.setCode.uppercased() + "|" + c.rarity
         var v = votes[key] ?? CodeVote(candidate: c, count: 0, strong: false)
         v.count += 1
@@ -247,7 +247,7 @@ final class ScannerModel: ObservableObject {
         out.setName = ""
         out.rarity = ""
         out.rarityOptions = []
-        out.printEvidence = .none
+        out.printEvidence = .unread
         return out
     }
 
