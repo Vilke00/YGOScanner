@@ -253,7 +253,7 @@ DuelVault/
 ## 7. Šta nije urađeno / ideje za dalje
 
 - [x] Build + fix kompajlerskih grešaka.
-- [x] Empire of Endymion: Sorted ime ≠ YGOPRODeck ime („Endymion Empire“) → `CardIndex.resolve` veruje jedinstvenom set kodu; `NameKey.words` za imena sa drugim redosledom reči.
+- [x] Empire of Endymion: Sorted ime je bilo ≠ YGOPRODeck ime („Endymion Empire“; od dec. 2026 YGOPRODeck opet koristi „Empire of Endymion“, test prihvata oba) → `CardIndex.resolve` veruje jedinstvenom set kodu; `NameKey.words` za imena sa drugim redosledom reči.
 - [x] Dodir na folder/spil karticu otvarao susednu (prelivanje `.fill` slike) → `allowsHitTesting(false)` + `contentShape`.
 - [x] UI test (simulator, CI) prošao kroz ceo korisnički tok; ispravljene nađene greške (dugmad spila, čitljivost na svetloj slici, množina, prazna pretraga, mala slika dok se velika učitava).
 - [x] Sekcije spila se skupljaju; wishlist: set po kartici, uklanjanje po 1, export porudžbine (tekst/CSV); prodaja + Sales history (`SaleRecord`); pretraga po set kodu.

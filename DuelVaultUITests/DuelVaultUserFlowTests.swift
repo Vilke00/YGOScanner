@@ -87,8 +87,9 @@ final class DuelVaultUserFlowTests: XCTestCase {
                 if tap(element("folder.\(name)"), "folder \(name)") {
                     check(app.navigationBars[name].waitForExistence(timeout: 5), "Tapping \(name) opens \(name)")
                     if name == "Spellcasters" {
-                        check(element("item.Endymion Empire").waitForExistence(timeout: 5),
-                              "Sorted's 'Empire of Endymion' is recognized as Endymion Empire")
+                        // YGOPRODeck has used both names for this card.
+                        check(waitUntil(5) { self.element("item.Empire of Endymion").exists || self.element("item.Endymion Empire").exists },
+                              "Sorted's 'Empire of Endymion' is found in the card database")
                         shot("folder-spellcasters")
                     }
                     goBack()
@@ -119,7 +120,8 @@ final class DuelVaultUserFlowTests: XCTestCase {
             let field = app.searchFields.firstMatch
             if tap(field, "Search field") {
                 field.typeText("BLGG-EN043\n")
-                check(element("search.Endymion Empire").waitForExistence(timeout: 8), "Searching a set code finds the card")
+                check(waitUntil(8) { self.element("search.Empire of Endymion").exists || self.element("search.Endymion Empire").exists },
+                      "Searching a set code finds the card")
                 shot("search-set-code")
                 clear(field)
                 field.typeText("Zoroa the Magistus victorious Verethargna\n")
