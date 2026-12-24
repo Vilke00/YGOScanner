@@ -119,8 +119,10 @@ DuelVault/
     Services/CollectionService.swift  CardHoldings, OwnershipIndex, EntryStatus, DeckAnalysis, ItemDraft,
                                    CollectionActions (add+merge, move, pull, release, wishlist, relink)
     Services/SortedCSV.swift       CSV parser, import (keepStructure / flatten / folder), export
-    Services/AutoBackup.swift      dnevni backup u Documents/Backups/yyyy-MM-dd (kopija baze + Sorted CSV),
-                                   pri odlasku u pozadinu (najviše na 6 h), čuva 14 dana; Files app vidi Documents
+    Services/AutoBackup.swift      backup pri svakom odlasku u pozadinu kad se nešto promenilo (fingerprint bez cena):
+                                   folder „yyyy-MM-dd HH-mm-ss (N cards)“ sa kopijom baze + Sorted CSV, u
+                                   Documents/Backups i (LiveContainer) u „DuelVault Backups“ pored Data/Applications;
+                                   čuva poslednjih N (10/20/30/50, default 20) + uvek najveći; Files app vidi Documents
     Services/DataRecovery.swift    „Find lost collection“: traži default.store u svom i susednim data folderima
                                    (LiveContainer Data/Application/<UUID>) + backup-e, kopira u tmp, broji,
                                    vraća (merge po uid ili replace); StoreHealth (greška otvaranja baze)

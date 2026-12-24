@@ -314,6 +314,12 @@ final class DuelVaultUserFlowTests: XCTestCase {
             tapTab("Home")
             let before = label(element("home.count"))
             if tap(element("home.settings"), "Settings") {
+                if tap(scrollTo(element("settings.backupNow")), "Back up now") {
+                    let message = element("settings.backupMessage")
+                    check(message.waitForExistence(timeout: 5) && label(message).hasPrefix("Saved:"),
+                          "Back up now saves a backup (\(label(message)))")
+                    shot("backup-now")
+                }
                 if tap(scrollTo(element("settings.recovery")), "Find lost collection") {
                     let cards = element("recovery.cards.0")
                     check(cards.waitForExistence(timeout: 20) && label(cards).hasPrefix("4 cards"),

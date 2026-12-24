@@ -62,7 +62,7 @@ struct RootView: View {
         .task { await db.bootstrap() }
         .onChange(of: db.index.builtAt) { _, _ in relink() }
         .onChange(of: scenePhase) { _, phase in
-            if phase == .background { AutoBackup.runIfDue(context: context, index: db.index) }
+            if phase == .background { AutoBackup.runOnLeave(context: context, index: db.index) }
         }
     }
 

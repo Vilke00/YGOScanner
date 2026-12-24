@@ -207,7 +207,7 @@ struct RecoveryView: View {
         error = nil
         do {
             // Keep what the app has now before it is replaced.
-            if replace { try? AutoBackup.run(context: context, index: db.index) }
+            if replace { try? AutoBackup.run(context: context, index: db.index, force: true) }
             summary = try DataRecovery.restore(copy, replace: replace, into: context)
             found.removeAll { $0.id == copy.id }
         } catch let e {

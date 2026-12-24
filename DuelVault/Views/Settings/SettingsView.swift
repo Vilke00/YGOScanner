@@ -14,6 +14,7 @@ struct SettingsView: View {
     @AppStorage(PrintImageStore.enabledKey) private var printImages = true
     @AppStorage(AutoBackup.enabledKey) private var autoBackup = true
     @AppStorage(AutoBackup.lastKey) private var lastBackupAt: Double = 0
+    @AppStorage(AutoBackup.keepKey) private var backupKeep = AutoBackup.defaultKeep
     @Query private var items: [CollectionItem]
     @Query private var decks: [Deck]
     @Query private var folders: [Folder]
@@ -94,13 +95,17 @@ struct SettingsView: View {
                 }
 
                 Section {
-                    Toggle("Automatic backup", isOn: $autoBackup)
+                    Toggle("Back up when leaving the app", isOn: $autoBackup)
+                    Picker("Keep", selection: $backupKeep) {
+                        ForEach(AutoBackup.keepChoices, id: \.self) { Text("Last \($0) backups").tag($0) }
+                    }
                     LabeledContent("Last backup", value: lastBackupAt > 0
                                    ? Date(timeIntervalSince1970: lastBackupAt).formatted(date: .abbreviated, time: .shortened)
                                    : "Never")
                     Button { backupNow() } label: {
                         Label("Back up now", systemImage: "externaldrive.badge.checkmark")
                     }
+                    .accessibilityIdentifier("settings.backupNow")
                     if lastBackupAt > 0, let csv = AutoBackup.latestCSV {
                         Button { shareFile = ExportFile(url: csv) } label: {
                             Label("Share latest backup (CSV)", systemImage: "square.and.arrow.up")
@@ -108,6 +113,7 @@ struct SettingsView: View {
                     }
                     if let backupMessage {
                         Text(backupMessage).font(.footnote).foregroundStyle(.secondary)
+                            .accessibilityIdentifier("settings.backupMessage")
                     }
                     NavigationLink { RecoveryView() } label: {
                         Label("Find lost collection", systemImage: "lifepreserver")
@@ -120,7 +126,7 @@ struct SettingsView: View {
                 } header: {
                     Text("Backup & recovery")
                 } footer: {
-                    Text("Once a day, when you leave the app, a copy of everything (database + Sorted CSV) is saved in Files → On My iPhone → DuelVault → Backups (in LiveContainer: inside the app's data folder). The last 14 days are kept. Find lost collection looks for older copies on this phone and brings them back.")
+                    Text(backupFooter)
                 }
 
                 Section {
@@ -179,10 +185,17 @@ struct SettingsView: View {
         shareFile = ExportFile.write(csv, name: "DuelVault-Sorted-\(df.string(from: Date())).csv")
     }
 
+    private var backupFooter: String {
+        let place = AutoBackup.outsideFolder != nil
+            ? "Files → On My iPhone → LiveContainer → DuelVault Backups (outside the app's own data folder, so they stay if LiveContainer starts the app in a new one), and also in the app's Documents/Backups"
+            : "Files → On My iPhone → DuelVault → Backups"
+        return "Every time you leave the app and something changed, a new backup (database + Sorted CSV) is saved in \(place). Older ones are not overwritten: the newest \(backupKeep) are kept, plus always the one with the most cards. Find lost collection brings a backup back."
+    }
+
     private func backupNow() {
         do {
-            if let day = try AutoBackup.run(context: context, index: db.index) {
-                backupMessage = "Saved in Backups/\(day.lastPathComponent)."
+            if let day = try AutoBackup.run(context: context, index: db.index, force: true) {
+                backupMessage = "Saved: \(day.lastPathComponent)."
             } else {
                 backupMessage = "Nothing to back up yet."
             }

@@ -80,6 +80,20 @@ enum DataRecovery {
                     results.append(found)
                 }
             }
+            // Backups kept outside the app's data folder (LiveContainer's "DuelVault Backups").
+            if let outside = AutoBackup.outsideFolder {
+                for store in DataRecovery.backupStores(in: outside) {
+                    let path = store.resolvingSymlinksInPath().path
+                    guard seen.insert(path).inserted,
+                          let found = DataRecovery.inspect(store, kind: .backup) else { continue }
+                    if found.error == nil {
+                        if found.isEmpty { continue }
+                        if found.stacks == currentStacks && found.cards == currentCards { continue }
+                        if results.contains(where: { $0.sameContents(as: found) }) { continue }
+                    }
+                    results.append(found)
+                }
+            }
             // Anywhere else in LiveContainer's folders (a different layout, a moved container…).
             for store in DataRecovery.deepStores() {
                 let path = store.resolvingSymlinksInPath().path
@@ -149,13 +163,22 @@ enum DataRecovery {
         var out: [(URL, Found.Kind)] = []
         let main = folder.appendingPathComponent("Library/Application Support/default.store")
         if fm.fileExists(atPath: main.path) { out.append((main, .otherFolder)) }
-        let backups = folder.appendingPathComponent("Documents/Backups", isDirectory: true)
-        let days = subfolders(of: backups).sorted { $0.lastPathComponent > $1.lastPathComponent }
-        for day in days.prefix(3) {
-            let store = day.appendingPathComponent(AutoBackup.storeName)
-            if fm.fileExists(atPath: store.path) { out.append((store, .backup)) }
+        for store in backupStores(in: folder.appendingPathComponent("Documents/Backups", isDirectory: true)) {
+            out.append((store, .backup))
         }
         return out
+    }
+
+    /// The newest five backups of one backup folder, and the one with the most cards.
+    private static func backupStores(in base: URL) -> [URL] {
+        let all = AutoBackup.backups(in: base)
+        var picked = Array(all.prefix(5))
+        if let biggest = all.max(by: { AutoBackup.cardCount($0) < AutoBackup.cardCount($1) }),
+           !picked.contains(biggest) {
+            picked.append(biggest)
+        }
+        return picked.map { $0.appendingPathComponent(AutoBackup.storeName) }
+            .filter { FileManager.default.fileExists(atPath: $0.path) }
     }
 
     /// `.store` files anywhere under LiveContainer's top folder (the one holding Data/Application).
@@ -168,7 +191,8 @@ enum DataRecovery {
               let walker = FileManager.default.enumerator(
                 at: root, includingPropertiesForKeys: [.isDirectoryKey],
                 options: [.skipsHiddenFiles, .skipsPackageDescendants], errorHandler: { _, _ in true }) else { return [] }
-        let skip: Set<String> = ["card-images", "print-images", "Caches", "tmp", "Inbox"]
+        // Backup folders are read on their own (newest ones and the biggest).
+        let skip: Set<String> = ["card-images", "print-images", "Caches", "tmp", "Inbox", "Backups", "DuelVault Backups"]
         var out: [URL] = []
         var visited = 0
         for case let url as URL in walker {
