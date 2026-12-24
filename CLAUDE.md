@@ -119,6 +119,11 @@ DuelVault/
     Services/CollectionService.swift  CardHoldings, OwnershipIndex, EntryStatus, DeckAnalysis, ItemDraft,
                                    CollectionActions (add+merge, move, pull, release, wishlist, relink)
     Services/SortedCSV.swift       CSV parser, import (keepStructure / flatten / folder), export
+    Services/AutoBackup.swift      dnevni backup u Documents/Backups/yyyy-MM-dd (kopija baze + Sorted CSV),
+                                   pri odlasku u pozadinu (najviše na 6 h), čuva 14 dana; Files app vidi Documents
+    Services/DataRecovery.swift    „Find lost collection“: traži default.store u svom i susednim data folderima
+                                   (LiveContainer Data/Application/<UUID>) + backup-e, kopira u tmp, broji,
+                                   vraća (merge po uid ili replace); StoreHealth (greška otvaranja baze)
     Services/DeckIO.swift          DeckParser (ydke://, YDK, tekst lista, Sorted deck CSV, HTML/link),
                                    DeckExporter (ydk, ydke, text, missing list)
     Scanner/CardRecognizer.swift   ScanCandidate, ScanLayout, OCR (Vision), CardRecognizer (single + multi)
@@ -146,6 +151,7 @@ DuelVault/
                                       AddToDeckSheet, DeckEditing
     Views/Wishlist/WishlistView.swift
     Views/Settings/SettingsView.swift SettingsView, SortedImportView
+    Views/Settings/RecoveryView.swift  lista pronađenih kopija baze i Restore
     Assets.xcassets                   AppIcon (generisan 1024 PNG), AccentColor (bela)
 ```
 
@@ -269,6 +275,7 @@ DuelVault/
 - [ ] Lokalizacija UI-ja na srpski (ponuđeno korisniku).
 - [x] Price paid ima valutu (`CollectionItem.paidCurrency`, prazno = €). Profit (`Pricing.profitBase`) i prodaja porede samo cene u istoj valuti kao izabrani izvor.
 - [x] Cardmarket Price Trend po printu (Cardmarket javni cenovnik); promena retkosti menja cenu.
+- [x] Korisniku je nestala kolekcija u LiveContainer-u (verovatno nov, prazan data folder). Dodato: Settings → Backup & recovery (automatski backup, Find lost collection koji čita susedne LiveContainer data foldere). Nije provereno na uređaju da li LiveContainer dozvoljava čitanje susednih foldera.
 - [ ] Proveriti na uređaju: Cardmarket preuzimanje (~33 MB prvi put), mapiranje cena za korisnikove setove, foto za set kod (zvuk okidača), prepoznavanje ivica karte.
 
 ---

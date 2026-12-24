@@ -16,6 +16,8 @@ final class DuelVaultUserFlowTests: XCTestCase {
         app = XCUIApplication()
         app.launchArguments = ["-uitest"]
         app.launchEnvironment["UITEST_SEED_CSV"] = Fixture.sortedCSV
+        // An older database in a sibling data folder, as LiveContainer leaves behind after a reset.
+        app.launchEnvironment["UITEST_RECOVERY"] = "1"
         if let dir = ProcessInfo.processInfo.environment["SCREENSHOT_DIR"], !dir.isEmpty {
             let url = URL(fileURLWithPath: dir, isDirectory: true)
             try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
@@ -306,6 +308,39 @@ final class DuelVaultUserFlowTests: XCTestCase {
             searchCollection("Accesscode")
             check(element("item.Accesscode Talker").waitForExistence(timeout: 5), "Cards from the deleted folder stay in the collection")
             shot("after-deletes")
+        }
+
+        step("Settings: find lost collection") {
+            tapTab("Home")
+            let before = label(element("home.count"))
+            if tap(element("home.settings"), "Settings") {
+                if tap(scrollTo(element("settings.recovery")), "Find lost collection") {
+                    let cards = element("recovery.cards.0")
+                    check(cards.waitForExistence(timeout: 20) && label(cards).hasPrefix("4 cards"),
+                          "Finds the older database with 4 cards (\(label(cards)))")
+                    shot("recovery-found")
+                    if tap(element("recovery.restore.0"), "Restore this copy") {
+                        tapAny("Add the found cards to them")
+                        let summary = element("recovery.summary")
+                        check(summary.waitForExistence(timeout: 10) && label(summary).hasPrefix("Restored 4 cards"),
+                              "Says what was restored (\(label(summary)))")
+                        shot("recovery-restored")
+                    }
+                    goBack()
+                }
+                tap(element("settings.done"), "Settings done")
+            }
+            let after = label(element("home.count"))
+            check(waitUntil(5) { label(self.element("home.count")) != before },
+                  "Home count grows after the restore (\(before) → \(after))")
+            tapTab("Collection")
+            searchCollection("")
+            tap(element("segment.FOLDERS"), "FOLDERS segment")
+            check(element("folder.Old Binder").waitForExistence(timeout: 5), "Restored folder Old Binder is listed")
+            tap(element("segment.DECKS"), "DECKS segment")
+            check(element("deck.Old Deck").waitForExistence(timeout: 5), "Restored deck Old Deck is listed")
+            shot("recovery-collection")
+            tap(element("segment.ALL"), "ALL segment")
         }
 
         step("Settings: switch prices to TCGplayer") {

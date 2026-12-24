@@ -241,6 +241,26 @@ final class SaleRecord {
         self.fromLocation = item.locationName
     }
 
+    /// Exact copy (same uid), used when restoring an older copy of the database.
+    init(copying other: SaleRecord) {
+        self.uid = other.uid
+        self.cardId = other.cardId
+        self.cardName = other.cardName
+        self.setCode = other.setCode
+        self.setName = other.setName
+        self.rarity = other.rarity
+        self.condition = other.condition
+        self.printing = other.printing
+        self.language = other.language
+        self.quantity = other.quantity
+        self.pricePerCard = other.pricePerCard
+        self.paidPerCard = other.paidPerCard
+        self.currency = other.currency
+        self.buyer = other.buyer
+        self.date = other.date
+        self.fromLocation = other.fromLocation
+    }
+
     var total: Double { pricePerCard * Double(quantity) }
     var profit: Double? { paidPerCard.map { (pricePerCard - $0) * Double(quantity) } }
 }

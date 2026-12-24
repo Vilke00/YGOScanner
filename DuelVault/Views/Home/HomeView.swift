@@ -22,6 +22,13 @@ struct HomeView: View {
                     valueHeader
                     quickActions
                     DatabaseStatusBanner()
+                    if StoreHealth.openError != nil {
+                        Label("Your saved collection couldn't be opened. Settings → Find lost collection.",
+                              systemImage: "exclamationmark.triangle.fill")
+                            .font(.footnote)
+                            .foregroundStyle(Theme.red)
+                            .padding(.horizontal)
+                    }
                     jumpBackIn
                 }
                 .padding(.bottom, 30)

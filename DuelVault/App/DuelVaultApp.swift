@@ -16,8 +16,11 @@ struct DuelVaultApp: App {
                 .environment(database)
                 .preferredColorScheme(.dark)
         }
-        .modelContainer(for: [CollectionItem.self, Folder.self, Deck.self, DeckEntry.self, WishlistItem.self, SaleRecord.self],
-                        inMemory: UITestSupport.isActive)
+        .modelContainer(for: DataRecovery.modelTypes, inMemory: UITestSupport.isActive) { result in
+            if case .failure(let error) = result {
+                StoreHealth.openError = error.localizedDescription
+            }
+        }
     }
 }
 
@@ -28,6 +31,7 @@ enum AppTab: Hashable {
 struct RootView: View {
     @Environment(CardDatabase.self) private var db
     @Environment(\.modelContext) private var context
+    @Environment(\.scenePhase) private var scenePhase
     @State private var tab: AppTab = .home
 
     var body: some View {
@@ -57,6 +61,9 @@ struct RootView: View {
         }
         .task { await db.bootstrap() }
         .onChange(of: db.index.builtAt) { _, _ in relink() }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .background { AutoBackup.runIfDue(context: context, index: db.index) }
+        }
     }
 
     private func relink() {

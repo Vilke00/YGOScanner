@@ -12,6 +12,8 @@ struct SettingsView: View {
     @AppStorage("scanLanguage") private var scanLanguage = "en"
     @AppStorage("scanHaptics") private var haptics = true
     @AppStorage(PrintImageStore.enabledKey) private var printImages = true
+    @AppStorage(AutoBackup.enabledKey) private var autoBackup = true
+    @AppStorage(AutoBackup.lastKey) private var lastBackupAt: Double = 0
     @Query private var items: [CollectionItem]
     @Query private var decks: [Deck]
     @Query private var folders: [Folder]
@@ -20,6 +22,7 @@ struct SettingsView: View {
     @State private var showImport = false
     @State private var shareFile: ExportFile?
     @State private var showWipe = false
+    @State private var backupMessage: String?
 
     var body: some View {
         NavigationStack {
@@ -91,6 +94,36 @@ struct SettingsView: View {
                 }
 
                 Section {
+                    Toggle("Automatic backup", isOn: $autoBackup)
+                    LabeledContent("Last backup", value: lastBackupAt > 0
+                                   ? Date(timeIntervalSince1970: lastBackupAt).formatted(date: .abbreviated, time: .shortened)
+                                   : "Never")
+                    Button { backupNow() } label: {
+                        Label("Back up now", systemImage: "externaldrive.badge.checkmark")
+                    }
+                    if lastBackupAt > 0, let csv = AutoBackup.latestCSV {
+                        Button { shareFile = ExportFile(url: csv) } label: {
+                            Label("Share latest backup (CSV)", systemImage: "square.and.arrow.up")
+                        }
+                    }
+                    if let backupMessage {
+                        Text(backupMessage).font(.footnote).foregroundStyle(.secondary)
+                    }
+                    NavigationLink { RecoveryView() } label: {
+                        Label("Find lost collection", systemImage: "lifepreserver")
+                    }
+                    .accessibilityIdentifier("settings.recovery")
+                    if StoreHealth.openError != nil {
+                        Text("The saved collection couldn't be opened at launch. Open Find lost collection.")
+                            .font(.footnote).foregroundStyle(Theme.red)
+                    }
+                } header: {
+                    Text("Backup & recovery")
+                } footer: {
+                    Text("Once a day, when you leave the app, a copy of everything (database + Sorted CSV) is saved in Files → On My iPhone → DuelVault → Backups (in LiveContainer: inside the app's data folder). The last 14 days are kept. Find lost collection looks for older copies on this phone and brings them back.")
+                }
+
+                Section {
                     LabeledContent("Cards", value: db.index.cards.count.formatted())
                     LabeledContent("Sets", value: db.index.sets.count.formatted())
                     LabeledContent("Updated", value: db.lastUpdated.map { $0.formatted(date: .abbreviated, time: .shortened) } ?? "Never")
@@ -144,6 +177,18 @@ struct SettingsView: View {
         let df = DateFormatter()
         df.dateFormat = "yyyy-MM-dd"
         shareFile = ExportFile.write(csv, name: "DuelVault-Sorted-\(df.string(from: Date())).csv")
+    }
+
+    private func backupNow() {
+        do {
+            if let day = try AutoBackup.run(context: context, index: db.index) {
+                backupMessage = "Saved in Backups/\(day.lastPathComponent)."
+            } else {
+                backupMessage = "Nothing to back up yet."
+            }
+        } catch let e {
+            backupMessage = "Backup failed: \(e.localizedDescription)"
+        }
     }
 
     private func wipe() {
