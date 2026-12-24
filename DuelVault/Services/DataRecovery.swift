@@ -80,6 +80,20 @@ enum DataRecovery {
                     results.append(found)
                 }
             }
+            // Anywhere else in LiveContainer's folders (a different layout, a moved container…).
+            for store in DataRecovery.deepStores() {
+                let path = store.resolvingSymlinksInPath().path
+                guard seen.insert(path).inserted, path != current,
+                      let found = DataRecovery.inspect(store, kind: .otherFolder) else { continue }
+                if found.error != nil {
+                    // Other apps' databases can't be opened with DuelVault's model; only report ours.
+                    let marker = store.deletingLastPathComponent().appendingPathComponent("cards-v1.json")
+                    guard FileManager.default.fileExists(atPath: marker.path) else { continue }
+                } else if found.isEmpty || results.contains(where: { $0.sameContents(as: found) }) {
+                    continue
+                }
+                results.append(found)
+            }
             // Biggest collections first, then the newest.
             return results.sorted {
                 if $0.cards != $1.cards { return $0.cards > $1.cards }
@@ -117,7 +131,7 @@ enum DataRecovery {
         let container = Bundle.main.bundleURL.deletingLastPathComponent().deletingLastPathComponent()
         roots.append(container.appendingPathComponent("Data/Application", isDirectory: true))
         for value in ProcessInfo.processInfo.environment.values {
-            guard value.hasPrefix("/"), let r = value.range(of: "/Data/Application/") else { continue }
+            guard value.hasPrefix("/"), let r = value.range(of: "/Data/Application/", options: .backwards) else { continue }
             roots.append(URL(fileURLWithPath: String(value[..<r.upperBound]), isDirectory: true))
         }
         return roots
@@ -142,6 +156,104 @@ enum DataRecovery {
             if fm.fileExists(atPath: store.path) { out.append((store, .backup)) }
         }
         return out
+    }
+
+    /// `.store` files anywhere under LiveContainer's top folder (the one holding Data/Application).
+    private static func deepStores() -> [URL] {
+        guard UITestSupport.recoveryRoot == nil else { return [] }
+        let path = URL(fileURLWithPath: NSHomeDirectory()).resolvingSymlinksInPath().path
+        guard let r = path.range(of: "/Data/Application/", options: .backwards) else { return [] }
+        let root = URL(fileURLWithPath: String(path[..<r.lowerBound]), isDirectory: true)
+        guard root.pathComponents.count > 4,
+              let walker = FileManager.default.enumerator(
+                at: root, includingPropertiesForKeys: [.isDirectoryKey],
+                options: [.skipsHiddenFiles, .skipsPackageDescendants], errorHandler: { _, _ in true }) else { return [] }
+        let skip: Set<String> = ["card-images", "print-images", "Caches", "tmp", "Inbox"]
+        var out: [URL] = []
+        var visited = 0
+        for case let url as URL in walker {
+            visited += 1
+            if visited > 60_000 { break }
+            let name = url.lastPathComponent
+            if skip.contains(name) || walker.level > 9 {
+                walker.skipDescendants()
+                continue
+            }
+            if name.hasSuffix(".store") { out.append(url) }
+        }
+        return out
+    }
+
+    /// Where this app keeps its database right now, and whether the file is there.
+    static func describeStore(_ url: URL?) -> String {
+        guard let url else { return "unknown" }
+        if url.path.hasPrefix("/dev/") { return "in memory (test mode)" }
+        let fm = FileManager.default
+        guard fm.fileExists(atPath: url.path) else { return "missing: " + url.path }
+        let size = ((try? fm.attributesOfItem(atPath: url.path))?[.size] as? NSNumber)?.int64Value ?? 0
+        let wal = ((try? fm.attributesOfItem(atPath: url.path + "-wal"))?[.size] as? NSNumber)?.int64Value ?? 0
+        let total = ByteCountFormatter.string(fromByteCount: size + wal, countStyle: .file)
+        return "\(total) · " + url.path
+    }
+
+    // MARK: - Image cache
+
+    /// A print the collection grid showed at some point, read from the image cache
+    /// (print-images/lookups.json). Tells which prints you owned, not how many or where.
+    struct CachedPrint: Hashable, Sendable {
+        let cardName: String
+        let setCode: String
+        let rarity: String
+        let printing: String
+        let language: String
+
+        var key: String { DataRecovery.printKey(cardName, setCode, rarity, printing, language) }
+    }
+
+    static func printKey(_ name: String, _ setCode: String, _ rarity: String, _ printing: String, _ language: String) -> String {
+        [NameKey.make(name), SetCode.key(setCode) ?? setCode.uppercased(), rarity.lowercased(),
+         printing.lowercased(), language.lowercased()].joined(separator: "|")
+    }
+
+    static func cachedPrints() async -> [CachedPrint] {
+        await Task.detached(priority: .userInitiated) {
+            var out: [String: CachedPrint] = [:]
+            for folder in DataRecovery.dataFolders() {
+                let file = folder.appendingPathComponent("Library/Application Support/print-images/lookups.json")
+                guard let data = try? Data(contentsOf: file),
+                      let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { continue }
+                for raw in object.keys {
+                    var parts = raw.components(separatedBy: "|")
+                    guard parts.count >= 5 else { continue }
+                    let tail = Array(parts.suffix(4))
+                    parts.removeLast(4)
+                    let p = CachedPrint(cardName: parts.joined(separator: "|"), setCode: tail[0], rarity: tail[1],
+                                        printing: tail[2], language: tail[3])
+                    guard !p.cardName.isEmpty, !p.setCode.isEmpty else { continue }
+                    out[p.key] = p
+                }
+            }
+            return out.values.sorted { $0.cardName < $1.cardName }
+        }.value
+    }
+
+    /// Adds one copy of each print to a new folder.
+    @MainActor
+    static func addCachedPrints(_ prints: [CachedPrint], index: CardIndex, into context: ModelContext) throws -> String {
+        let folder = Folder(name: "Recovered from image cache")
+        context.insert(folder)
+        for p in prints {
+            let card = index.resolve(name: p.cardName, setCode: p.setCode)
+            let code = SetCode.key(p.setCode)
+            let setName = card?.prints.first { SetCode.key($0.setCode) == code }?.setName ?? ""
+            let item = CollectionItem(cardId: card?.id ?? 0, cardName: card?.name ?? p.cardName, setCode: p.setCode,
+                                      setName: setName, rarity: p.rarity, printing: p.printing,
+                                      language: p.language, quantity: 1)
+            context.insert(item)
+            item.folder = folder
+        }
+        try context.save()
+        return "Added \(pluralize(prints.count, "card")) (one of each print) to the folder “Recovered from image cache”. Check the quantities and move them where they belong."
     }
 
     /// Copies a database (with its -wal journal) to a temporary folder and counts what is in it.
